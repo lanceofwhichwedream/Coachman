@@ -23,6 +23,9 @@ concurrency:
   group: sdk-image-${{ github.ref }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
+permissions:
+  contents: read
+
 env:
   SFOS_RELEASE: 5.2.0.15 # also in build.yml
 
@@ -31,9 +34,6 @@ jobs:
     name: SDK image ${{ matrix.arch }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    permissions:
-      contents: read
-      packages: write
     strategy:
       fail-fast: false
       matrix:
@@ -55,12 +55,33 @@ jobs:
         run: |
           tools/fetch-openh264.sh && tools/fetch-flite.sh
           ci/sailfish-sdk/build-rpm.sh "$IMAGE" "$SFOS_RELEASE" "$ARCH"
-      - name: Publish the image
-        if: github.ref == 'refs/heads/main'
-        env:
-          GH_TOKEN: ${{ github.token }}
+
+  # A job of its own, so that pull requests never hold a token that can write packages.
+  publish:
+    name: Publish SDK image ${{ matrix.arch }}
+    if: github.ref == 'refs/heads/main'
+    needs: image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      packages: write
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [aarch64, armv7hl]
+    env:
+      ARCH: ${{ matrix.arch }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk space for the SDK image
+        run: ci/free-disk-space.sh 60
+      - name: Build and push the image
         run: |
+          image=$(ci/sailfish-sdk/image-ref.sh "$GITHUB_REPOSITORY_OWNER" "$SFOS_RELEASE" "$ARCH")
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx create --use
           ci/sailfish-sdk/build-image.sh "$SFOS_RELEASE" "$ARCH" \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
-            --output "type=image,name=$IMAGE,push=true,compression=zstd,oci-mediatypes=true"
+            --output "type=image,name=$image,push=true,compression=zstd,oci-mediatypes=true"
