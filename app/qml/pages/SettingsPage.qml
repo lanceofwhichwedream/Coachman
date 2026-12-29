@@ -126,6 +126,20 @@ Page {
             }
 
             SectionHeader { text: "Wired (USB)" }
+            TextSwitch {
+                text: "Auto-enable USB on car Bluetooth"
+                description: "Turns wired mode on when a selected car connects over Bluetooth, and restores normal USB (usb-moded) when it disconnects."
+                checked: coachman.autoUsbEnabled
+                automaticCheck: false
+                onClicked: coachman.autoUsbEnabled = !coachman.autoUsbEnabled
+            }
+            ValueButton {
+                visible: coachman.autoUsbEnabled
+                label: "Cars for auto-USB"
+                value: coachman.autoUsbSummary
+                description: "Choose one or more paired cars."
+                onClicked: pageStack.push(Qt.resolvedUrl("AutoUsbCarPickerPage.qml"))
+            }
             ComboBox {
                 label: "Show up to the car as"
                 currentIndex: coachman.usbSwitchMode ? 1 : 0

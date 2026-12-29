@@ -72,8 +72,10 @@ void UsbLink::connectControl()
 
 void UsbLink::sendCommand(const QString &line)
 {
-    if (m_ctl->state() == QLocalSocket::ConnectedState)
+    if (m_ctl->state() == QLocalSocket::ConnectedState) {
         m_ctl->write((line + QLatin1Char('\n')).toUtf8());
+        m_ctl->flush();
+    }
 }
 
 void UsbLink::setEnabled(bool enabled, bool switchMode)

@@ -109,6 +109,7 @@ Controller::Controller(QObject *parent)
 
     connect(m_bt, &BluetoothLink::connected, this, &Controller::onBluetoothConnected);
     connect(m_bt, &BluetoothLink::dataReceived, this, &Controller::onBluetoothData);
+    connect(m_bt, &BluetoothLink::deviceConnectionChanged, this, &Controller::onBluetoothDeviceConnectionChanged);
     connect(m_bt, &BluetoothLink::error, this, [this](const QString &e) {
         log(e);
         if (!m_session)
@@ -199,6 +200,7 @@ Controller::Controller(QObject *parent)
     connect(m_usb, &UsbLink::carDisconnected, this, &Controller::onUsbCarDisconnected);
     if (wiredEnabled())
         m_usb->setEnabled(true, usbSwitchMode());
+    updateAutoUsb();
 
     if (wirelessAvailable()) QTimer::singleShot(0, this, [this] {
         QString err;
@@ -213,6 +215,14 @@ Controller::Controller(QObject *parent)
 
 Controller::~Controller()
 {
+    if (m_autoUsbActive && !m_settings.value(QStringLiteral("wiredEnabled"), false).toBool()) {
+        m_autoUsbActive = false;
+        if (m_transport == Transport::Usb) {
+            m_usb->closeData();
+            endSession();
+        }
+        m_usb->setEnabled(false, usbSwitchMode());
+    }
     m_video->stop();
     m_sound->stop();
     m_voicePool.waitForDone();
@@ -1362,6 +1372,8 @@ void Controller::endSession()
     if (m_preview)
         m_screen->setDisplay(QSize(800, 480), QSize(), QSize());
     emit statusChanged();
+    if (m_autoUsbActive)
+        updateAutoUsb();
 }
 
 void Controller::stop()
@@ -1395,12 +1407,13 @@ bool Controller::wirelessAvailable() const
 
 bool Controller::wiredEnabled() const
 {
-    return m_settings.value(QStringLiteral("wiredEnabled"), false).toBool();
+    return m_autoUsbActive || m_settings.value(QStringLiteral("wiredEnabled"), false).toBool();
 }
 
 void Controller::setWiredEnabled(bool on)
 {
-    if (on == wiredEnabled())
+    const bool manual = m_settings.value(QStringLiteral("wiredEnabled"), false).toBool();
+    if (on == wiredEnabled() && on == manual)
         return;
     if (on && !haveCertificate()) {
         setStatus(QStringLiteral("Add a phone certificate in Settings"), false);
@@ -1408,6 +1421,8 @@ void Controller::setWiredEnabled(bool on)
         return;
     }
     m_settings.setValue(QStringLiteral("wiredEnabled"), on);
+    if (!on)
+        m_autoUsbActive = false;
     emit settingsChanged();
     if (!on && m_transport == Transport::Usb)
         stop();
@@ -1473,6 +1488,110 @@ QVariantList Controller::installedMusicApps() const
 void Controller::selectMusicPlayer(const QString &service)
 {
     m_media->selectService(service);
+}
+
+bool Controller::autoUsbEnabled() const
+{
+    return m_settings.value(QStringLiteral("autoUsbEnabled"), false).toBool();
+}
+
+void Controller::setAutoUsbEnabled(bool on)
+{
+    if (on == autoUsbEnabled())
+        return;
+    m_settings.setValue(QStringLiteral("autoUsbEnabled"), on);
+    emit settingsChanged();
+    updateAutoUsb();
+}
+
+QStringList Controller::autoUsbDevices() const
+{
+    return m_settings.value(QStringLiteral("autoUsbDevices")).toStringList();
+}
+
+QString Controller::autoUsbSummary() const
+{
+    const QStringList paths = autoUsbDevices();
+    if (paths.isEmpty())
+        return QStringLiteral("None selected");
+    if (paths.size() == 1) {
+        const QVariantMap names = m_settings.value(QStringLiteral("autoUsbDeviceNames")).toMap();
+        const QString name = names.value(paths.first()).toString();
+        return name.isEmpty() ? paths.first() : name;
+    }
+    return QStringLiteral("%1 cars selected").arg(paths.size());
+}
+
+void Controller::toggleAutoUsbDevice(const QString &devicePath, const QString &deviceName)
+{
+    if (devicePath.isEmpty())
+        return;
+    QStringList paths = autoUsbDevices();
+    QVariantMap names = m_settings.value(QStringLiteral("autoUsbDeviceNames")).toMap();
+    if (paths.contains(devicePath)) {
+        paths.removeAll(devicePath);
+        names.remove(devicePath);
+    } else {
+        paths.append(devicePath);
+        if (!deviceName.isEmpty())
+            names.insert(devicePath, deviceName);
+    }
+    m_settings.setValue(QStringLiteral("autoUsbDevices"), paths);
+    m_settings.setValue(QStringLiteral("autoUsbDeviceNames"), names);
+    emit settingsChanged();
+    updateAutoUsb();
+}
+
+void Controller::onBluetoothDeviceConnectionChanged(const QString &devicePath, bool connected)
+{
+    if (!autoUsbEnabled())
+        return;
+    if (!autoUsbDevices().contains(devicePath))
+        return;
+    log(QStringLiteral("Auto-USB: tracked car Bluetooth %1").arg(connected ? QStringLiteral("connected") : QStringLiteral("disconnected")));
+    updateAutoUsb();
+}
+
+void Controller::updateAutoUsb()
+{
+    const bool manual = m_settings.value(QStringLiteral("wiredEnabled"), false).toBool();
+    auto disableAuto = [this, manual](const QString &reason) {
+        if (!m_autoUsbActive || m_transport == Transport::Usb)
+            return;
+        m_autoUsbActive = false;
+        emit settingsChanged();
+        if (!manual) {
+            log(reason);
+            m_usb->setEnabled(false, usbSwitchMode());
+        }
+    };
+
+    if (!autoUsbEnabled()) {
+        disableAuto(QStringLiteral("Auto-USB disabled; restoring usb-moded"));
+        return;
+    }
+    const QStringList tracked = autoUsbDevices();
+    bool anyConnected = false;
+    for (const QString &path : tracked) {
+        if (m_bt->isDeviceConnected(path)) {
+            anyConnected = true;
+            break;
+        }
+    }
+    if (anyConnected) {
+        if (!wiredEnabled()) {
+            if (!haveCertificate()) {
+                log(QStringLiteral("Auto-USB: car connected, but no phone certificate is set"));
+                return;
+            }
+            log(QStringLiteral("Auto-USB: car Bluetooth connected; enabling wired USB"));
+            m_autoUsbActive = true;
+            emit settingsChanged();
+            m_usb->setEnabled(true, usbSwitchMode());
+        }
+    } else {
+        disableAuto(QStringLiteral("Auto-USB: car Bluetooth disconnected; disabling wired USB and restoring usb-moded"));
+    }
 }
 
 QString Controller::wiredState() const

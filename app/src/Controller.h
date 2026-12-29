@@ -63,6 +63,9 @@ class Controller : public QObject
     Q_PROPERTY(bool wirelessAvailable READ wirelessAvailable CONSTANT)
     Q_PROPERTY(bool wiredEnabled READ wiredEnabled WRITE setWiredEnabled NOTIFY settingsChanged)
     Q_PROPERTY(bool usbSwitchMode READ usbSwitchMode WRITE setUsbSwitchMode NOTIFY settingsChanged)
+    Q_PROPERTY(bool autoUsbEnabled READ autoUsbEnabled WRITE setAutoUsbEnabled NOTIFY settingsChanged)
+    Q_PROPERTY(QStringList autoUsbDevices READ autoUsbDevices NOTIFY settingsChanged)
+    Q_PROPERTY(QString autoUsbSummary READ autoUsbSummary NOTIFY settingsChanged)
     // Music plays in the car instead of on the phone while connected.
     Q_PROPERTY(bool menuAtBottom READ menuAtBottom WRITE setMenuAtBottom NOTIFY settingsChanged)
     Q_PROPERTY(bool mapOnHome READ mapOnHome WRITE setMapOnHome NOTIFY settingsChanged)
@@ -105,6 +108,10 @@ public:
     void setWiredEnabled(bool on);
     bool usbSwitchMode() const;
     void setUsbSwitchMode(bool on);
+    bool autoUsbEnabled() const;
+    void setAutoUsbEnabled(bool on);
+    QStringList autoUsbDevices() const;
+    QString autoUsbSummary() const;
     bool menuAtBottom() const;
     void setMenuAtBottom(bool on);
     bool mapOnHome() const;
@@ -130,6 +137,7 @@ public:
     Q_INVOKABLE QVariantList pairedDevices() const;
     Q_INVOKABLE QVariantList installedMusicApps() const;
     Q_INVOKABLE void selectMusicPlayer(const QString &service);
+    Q_INVOKABLE void toggleAutoUsbDevice(const QString &devicePath, const QString &deviceName);
     Q_INVOKABLE void connectWireless(const QString &devicePath);
     Q_INVOKABLE void connectDirect(const QString &host, int port);
     Q_INVOKABLE void continueAfterManualWifi(); // the user joined the car's Wi-Fi by hand
@@ -161,6 +169,7 @@ signals:
 private slots:
     void onBluetoothConnected(const QString &name);
     void onBluetoothData(const QByteArray &data);
+    void onBluetoothDeviceConnectionChanged(const QString &devicePath, bool connected);
     void onWifiJoined(const QString &ipv4);
     void onWifiFailed(const QString &reason, int status);
     void onSocketConnected();
@@ -206,6 +215,7 @@ private:
     void onTouch(const coachman::TouchEvent &ev);
     void keepAwake(bool on);
     void updateGps();
+    void updateAutoUsb();
 
     QSettings m_settings;
     QFile m_logFile;
@@ -222,6 +232,7 @@ private:
     QGeoPositionInfoSource *m_gps = nullptr;
     bool m_mapPageOpen = false;
     bool m_gpsOn = false;
+    bool m_autoUsbActive = false; // true only while Auto-USB enabled wired mode
     Transport m_transport = Transport::None;
 
     std::unique_ptr<coachman::WirelessBootstrap> m_bootstrap;
