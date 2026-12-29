@@ -177,9 +177,11 @@ Page {
 
             SectionHeader { text: "Sound" }
             ValueButton {
-                label: "Music app"
-                value: coachman.musicAppName
-                description: "App to launch when nothing is playing, or switch between running players."
+                label: "Music apps"
+                value: coachman.carMusicApps.length > 0
+                    ? coachman.carMusicApps.length + " in car · " + coachman.musicAppName
+                    : coachman.musicAppName
+                description: "Apps shown in the car Music switcher, and default app to launch."
                 onClicked: pageStack.push(Qt.resolvedUrl("MusicAppPickerPage.qml"))
             }
             TextSwitch {

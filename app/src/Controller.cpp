@@ -155,6 +155,12 @@ Controller::Controller(QObject *parent)
     connect(m_screen, &CarScreen::next, m_media, &MediaPlayer::next);
     connect(m_screen, &CarScreen::previous, m_media, &MediaPlayer::previous);
     connect(m_screen, &CarScreen::switchPlayer, m_media, &MediaPlayer::nextPlayer);
+    connect(m_screen, &CarScreen::selectMusic, this, [this](const QString &id) {
+        if (m_streamer)
+            m_streamer->onPlayPressed();
+        m_media->activateChoice(id);
+    });
+    m_media->setMusicApps(carMusicApps());
     connect(m_sound, &CarSound::logLine, this, &Controller::log);
     connect(m_sound, &CarSound::pcm, this, &Controller::onSamples);
     connect(m_media, &MediaPlayer::changed, m_screen, &CarScreen::setNowPlaying);
@@ -1456,6 +1462,7 @@ void Controller::setMusicApp(const QString &package)
         return;
     m_settings.setValue(QStringLiteral("preferredMusicApp"), package);
     m_media->setPreferredPackage(package);
+    m_media->setMusicApps(carMusicApps());
     emit settingsChanged();
 }
 
@@ -1466,6 +1473,28 @@ QString Controller::musicAppName() const
         return QStringLiteral("Any active player");
     const AndroidApp app = AndroidApp::find(pkg);
     return app.name.isEmpty() ? pkg : app.name;
+}
+
+QStringList Controller::carMusicApps() const
+{
+    if (m_settings.contains(QStringLiteral("carMusicApps")))
+        return m_settings.value(QStringLiteral("carMusicApps")).toStringList();
+    const QString def = musicApp();
+    return def.isEmpty() ? QStringList() : QStringList{def};
+}
+
+void Controller::toggleCarMusicApp(const QString &package)
+{
+    if (package.isEmpty())
+        return;
+    QStringList apps = carMusicApps();
+    if (apps.contains(package))
+        apps.removeAll(package);
+    else
+        apps.append(package);
+    m_settings.setValue(QStringLiteral("carMusicApps"), apps);
+    m_media->setMusicApps(apps);
+    emit settingsChanged();
 }
 
 QVariantList Controller::activeMusicPlayers() const

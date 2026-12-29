@@ -58,7 +58,7 @@ bool NowPlaying::operator==(const NowPlaying &o) const
 {
     return available == o.available && playing == o.playing && canNext == o.canNext && canPrevious == o.canPrevious
            && canOpen == o.canOpen && opening == o.opening && player == o.player && title == o.title && artist == o.artist && album == o.album
-           && lengthMs == o.lengthMs && positionMs == o.positionMs && playerCount == o.playerCount;
+           && lengthMs == o.lengthMs && positionMs == o.positionMs && playerCount == o.playerCount && choices == o.choices;
 }
 
 CarScreen::CarScreen(QObject *parent) : QObject(parent), m_frame(new QTimer(this))
@@ -98,6 +98,8 @@ void CarScreen::setNowPlaying(const NowPlaying &np)
     if (np == m_np)
         return;
     m_np = np;
+    if (m_firstPlayer >= m_np.choices.size())
+        m_firstPlayer = 0;
     m_npSince.start();
     layout();
     emit changed();
@@ -116,7 +118,7 @@ void CarScreen::setNavigator(Navigator *navigator)
 {
     m_navigator = navigator;
     connect(navigator, &Navigator::changed, this, [this] {
-        if (m_page != Page::Music) {
+        if (m_page != Page::Music && m_page != Page::MusicApps) {
             layout();
             emit changed();
         }
@@ -329,6 +331,23 @@ void CarScreen::layout()
                                       : QRectF(menu.left(), menu.top() + i * menu.height() / 3, menu.width(), menu.height() / 3),
                        true});
 
+    if (m_page == Page::MusicApps) {
+        m_hits.append({Back, QRectF(a.left() + u(10), a.top() + u(8), u(72), u(64)), true});
+        const int all = m_np.choices.size();
+        const int r = rows();
+        const bool pages = all > r;
+        const int count = qMin(r, qMax(0, all - m_firstPlayer));
+        for (int i = 0; i < count; ++i)
+            m_hits.append({Button(Player0 + i),
+                           QRectF(a.left() + u(16), a.top() + u(80 + i * 79), a.width() - u(pages ? 108 : 32), u(71)),
+                           true});
+        if (pages) {
+            const qreal h = (a.height() - u(100)) / 2;
+            m_hits.append({MoreUp, QRectF(a.right() - u(82), a.top() + u(80), u(68), h), m_firstPlayer > 0});
+            m_hits.append({MoreDown, QRectF(a.right() - u(82), a.top() + u(88) + h, u(68), h), m_firstPlayer + r < all});
+        }
+        return;
+    }
     if (m_navigator && m_page != Page::Music && (m_page != Page::Home || dash())) {
         layoutPages();
         return;
@@ -352,7 +371,7 @@ void CarScreen::layout()
         m_hits.append({Previous, QRectF(x, y, gap, h), on && m_np.canPrevious});
         m_hits.append({PlayPause, QRectF(x + gap, y, gap, h), play});
         m_hits.append({Next, QRectF(x + 2 * gap, y, gap, h), on && m_np.canNext});
-        if (on && m_np.playerCount > 1) {
+        if (!m_np.choices.isEmpty()) {
             const qreal px = a.left() + u(336);
             const qreal pw = a.right() - u(24) - px;
             const qreal py = a.center().y() - u(m_menuAtBottom ? 192 : 180);
@@ -467,7 +486,8 @@ void CarScreen::layoutPages()
         if (m_voice == Voice::Idle || m_voice == Voice::Listening)
             add(Speak, QRectF(m.center().x() - u(75), m.top() + u(96), u(150), u(150)));
         break;
-    case Page::Music: break;
+    case Page::Music:
+    case Page::MusicApps: break;
     }
 }
 
@@ -557,6 +577,10 @@ void CarScreen::activate(Button b)
     case WhereTo: setPage(Page::Places); break;
     case Speak: speakPressed(); break;
     case Back:
+        if (m_page == Page::MusicApps) {
+            setPage(Page::Music);
+            break;
+        }
         if (m_page == Page::Voice) {
             setPage(m_voiceFrom);
             break;
@@ -609,7 +633,10 @@ void CarScreen::activate(Button b)
         break;
     case MoreUp:
     case MoreDown:
-        m_firstResult = qMax(0, m_firstResult + (b == MoreUp ? -rows() : rows()));
+        if (m_page == Page::MusicApps)
+            m_firstPlayer = qMax(0, m_firstPlayer + (b == MoreUp ? -rows() : rows()));
+        else
+            m_firstResult = qMax(0, m_firstResult + (b == MoreUp ? -rows() : rows()));
         layout();
         emit changed();
         break;
@@ -623,10 +650,20 @@ void CarScreen::activate(Button b)
     case Previous: emit previous(); break;
     case PlayPause: emit playPause(); break;
     case Next: emit next(); break;
-    case SwitchPlayer: emit switchPlayer(); break;
+    case SwitchPlayer:
+        m_firstPlayer = 0;
+        setPage(Page::MusicApps);
+        break;
     case None: break;
     default:
-        if (b >= Key0) {
+        if (b >= Player0) {
+            const int idx = m_firstPlayer + (b - Player0);
+            if (idx >= 0 && idx < m_np.choices.size()) {
+                const QString id = m_np.choices[idx].id;
+                setPage(Page::Music);
+                emit selectMusic(id);
+            }
+        } else if (b >= Key0) {
             m_typed += kKeys.mid(b - Key0, 1);
             layout();
             emit changed();
@@ -716,6 +753,7 @@ void CarScreen::paint(QImage *image)
     switch (m_page) {
     case Page::Home: paintHome(p); break;
     case Page::Music: paintMusic(p); break;
+    case Page::MusicApps: paintMusicApps(p); break;
     default:
         if (!m_navigator)
             paintText(p, pageArea(), tr("No map in this version"), 28, kDim, false, Qt::AlignCenter);
@@ -747,9 +785,10 @@ void CarScreen::paintRail(QPainter &p)
     for (const Hit &h : m_hits) {
         if (h.button != NavHome && h.button != NavMaps && h.button != NavMusic)
             continue;
+        const bool onMusic = m_page == Page::Music || m_page == Page::MusicApps;
         const bool current = (h.button == NavHome && m_page == Page::Home)
-                             || (h.button == NavMaps && m_page != Page::Home && m_page != Page::Music)
-                             || (h.button == NavMusic && m_page == Page::Music);
+                             || (h.button == NavMaps && m_page != Page::Home && !onMusic)
+                             || (h.button == NavMusic && onMusic);
         if (m_pressInside && m_pressed == h.button)
             p.fillRect(h.rect, kPressed);
         if (current)
@@ -874,12 +913,13 @@ void CarScreen::paintMusic(QPainter &p)
     const qreal w = a.right() - u(24) - x;
     qreal y = a.center().y() - u(m_menuAtBottom ? 192 : 180);
     const bool on = m_np.available;
-    if (on && m_np.playerCount > 1) {
+    if (!m_np.choices.isEmpty()) {
         const QRectF pill = buttonRect(SwitchPlayer);
         p.setPen(Qt::NoPen);
         p.setBrush(m_pressInside && m_pressed == SwitchPlayer ? kPressed : kPanel);
         p.drawRoundedRect(pill, u(10), u(10));
-        paintText(p, pill.adjusted(u(12), 0, -u(12), 0), m_np.player + QStringLiteral("  ⇄"), 20, kBrass);
+        const QString label = (m_np.player.isEmpty() ? tr("Music apps") : m_np.player) + QStringLiteral("  ▾");
+        paintText(p, pill.adjusted(u(12), 0, -u(12), 0), label, 20, kBrass);
     } else if (on && !m_np.title.isEmpty()) {
         paintText(p, QRectF(x, y, w, u(28)), m_np.player, 20, kBrass);
     }
@@ -918,6 +958,38 @@ void CarScreen::paintMusic(QPainter &p)
     paintControl(p, Previous);
     paintControl(p, PlayPause);
     paintControl(p, Next);
+}
+
+void CarScreen::paintMusicApps(QPainter &p)
+{
+    paintHeader(p, tr("Music apps"));
+    const int count = qMin(rows(), qMax(0, m_np.choices.size() - m_firstPlayer));
+    for (int i = 0; i < count; ++i) {
+        const Button b = Button(Player0 + i);
+        const QRectF r = buttonRect(b);
+        const MusicChoice &c = m_np.choices[m_firstPlayer + i];
+        box(p, r, pressing(b) ? kPressed : kPanel, u(14));
+        if (c.active) {
+            p.setPen(QPen(kBrass, u(2.5)));
+            p.setBrush(Qt::NoBrush);
+            p.drawRoundedRect(r.adjusted(u(1.5), u(1.5), -u(1.5), -u(1.5)), u(13), u(13));
+        }
+        const QString status = c.playing ? tr("Playing")
+                                         : (c.running ? tr("Running") : tr("Launch"));
+        paintText(p, r.adjusted(u(20), 0, -u(140), 0), c.label, 27, c.active ? kBrass : kText, true);
+        paintText(p, r.adjusted(r.width() - u(136), 0, -u(18), 0), status, 21,
+                  c.playing ? kBrass : kDim, false, Qt::AlignRight | Qt::AlignVCenter);
+    }
+    if (m_np.choices.size() > rows()) {
+        for (Button b : {MoreUp, MoreDown}) {
+            const QRectF r = buttonRect(b);
+            const bool on = (b == MoreUp && m_firstPlayer > 0)
+                            || (b == MoreDown && m_firstPlayer + rows() < m_np.choices.size());
+            box(p, r, on && pressing(b) ? kPressed : kPanel, u(14));
+            paintText(p, r, b == MoreUp ? QStringLiteral("▲") : QStringLiteral("▼"), 26,
+                      on ? kText : kFaint, false, Qt::AlignCenter);
+        }
+    }
 }
 
 // Up to so many lines; returns how many it took.
