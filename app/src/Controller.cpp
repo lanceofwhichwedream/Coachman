@@ -214,8 +214,10 @@ Controller::~Controller()
 {
     if (m_autoUsbActive && !m_settings.value(QStringLiteral("wiredEnabled"), false).toBool()) {
         m_autoUsbActive = false;
-        if (m_transport == Transport::Usb)
-            stop();
+        if (m_transport == Transport::Usb) {
+            m_usb->closeData();
+            endSession();
+        }
         m_usb->setEnabled(false, usbSwitchMode());
     }
     m_video->stop();
