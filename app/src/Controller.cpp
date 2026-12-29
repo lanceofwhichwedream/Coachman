@@ -1363,6 +1363,8 @@ void Controller::endSession()
     if (m_preview)
         m_screen->setDisplay(QSize(800, 480), QSize(), QSize());
     emit statusChanged();
+    if (wiredEnabled())
+        updateAutoUsb();
 }
 
 void Controller::stop()
@@ -1566,5 +1568,4 @@ void Controller::onUsbCarDisconnected()
     log(QStringLiteral("USB link to the car closed"));
     endSession();
     setStatus(QStringLiteral("Wired: waiting for the car"), false);
-    updateAutoUsb();
 }
