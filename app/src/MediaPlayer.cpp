@@ -148,9 +148,12 @@ bool MediaPlayer::matchesNative(const QString &service, const Player &p, const Q
         return s;
     };
     const QString base = norm(desktopBase);
-    if (!p.desktopEntry.isEmpty() && norm(p.desktopEntry).compare(base, Qt::CaseInsensitive) == 0)
-        return true;
-    const QString suffix = service.mid(kPrefix.size());
+    if (!p.desktopEntry.isEmpty())
+        return norm(p.desktopEntry).compare(base, Qt::CaseInsensitive) == 0;
+    QString suffix = service.mid(kPrefix.size());
+    const int inst = suffix.indexOf(QLatin1String(".instance"));
+    if (inst > 0)
+        suffix = suffix.left(inst);
     if (suffix.compare(base, Qt::CaseInsensitive) == 0)
         return true;
     if (base.startsWith(QLatin1String("harbour-"), Qt::CaseInsensitive)
