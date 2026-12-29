@@ -11,4 +11,3 @@ requires=$(sb2 -t "$target" rpmspec --query --srpm --requires "$spec" | sed 's/[
 readarray -t requires <<< "$requires"
 in_target zypper --non-interactive refresh
 in_target zypper --non-interactive install --no-recommends ccache "${requires[@]}"
-sudo touch /etc/coachman-sdk-provisioned
