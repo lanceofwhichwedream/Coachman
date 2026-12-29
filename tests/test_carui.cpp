@@ -323,6 +323,7 @@ static void testAndroid(const QImage &art, const QDir &out)
 
     QDBusConnection bridge = QDBusConnection::connectToBus(QDBusConnection::SessionBus, "bridge");
     QObject object;
+    new FakeRoot(&object);
     auto *player = new FakePlayer(&object, bridge);
     player->art = QUrl::fromLocalFile(artFile).toString();
     CHECK(bridge.registerObject("/org/mpris/MediaPlayer2", &object, QDBusConnection::ExportAdaptors));
