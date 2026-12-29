@@ -70,6 +70,7 @@ class Controller : public QObject
     Q_PROPERTY(bool carMicrophone READ carMicrophone WRITE setCarMicrophone NOTIFY settingsChanged)
     Q_PROPERTY(QString musicApp READ musicApp WRITE setMusicApp NOTIFY settingsChanged)
     Q_PROPERTY(QString musicAppName READ musicAppName NOTIFY settingsChanged)
+    Q_PROPERTY(QStringList carMusicApps READ carMusicApps NOTIFY settingsChanged)
     Q_PROPERTY(QVariantList activeMusicPlayers READ activeMusicPlayers NOTIFY musicPlayersChanged)
     Q_PROPERTY(QString wiredState READ wiredState NOTIFY wiredStateChanged)
     Q_PROPERTY(QString wiredDetail READ wiredDetail NOTIFY wiredStateChanged)
@@ -116,6 +117,7 @@ public:
     QString musicApp() const;
     void setMusicApp(const QString &package);
     QString musicAppName() const;
+    QStringList carMusicApps() const;
     QVariantList activeMusicPlayers() const;
     QString wiredState() const;
     QString wiredDetail() const;
@@ -130,6 +132,7 @@ public:
     Q_INVOKABLE QVariantList pairedDevices() const;
     Q_INVOKABLE QVariantList installedMusicApps() const;
     Q_INVOKABLE void selectMusicPlayer(const QString &service);
+    Q_INVOKABLE void toggleCarMusicApp(const QString &package);
     Q_INVOKABLE void connectWireless(const QString &devicePath);
     Q_INVOKABLE void connectDirect(const QString &host, int port);
     Q_INVOKABLE void continueAfterManualWifi(); // the user joined the car's Wi-Fi by hand

@@ -93,8 +93,17 @@ void MediaPlayer::setPreferredPackage(const QString &package)
         return;
     m_package = package;
     m_opening = false;
+    m_openingPackage.clear();
     findPreferred();
     choose();
+}
+
+void MediaPlayer::setMusicApps(const QStringList &packages)
+{
+    if (packages == m_musicApps)
+        return;
+    m_musicApps = packages;
+    publish();
 }
 
 QVariantList MediaPlayer::activePlayers() const
@@ -126,6 +135,52 @@ void MediaPlayer::selectService(const QString &service)
     }
     choose();
     emit playersChanged();
+}
+
+void MediaPlayer::activateChoice(const QString &id)
+{
+    if (id.isEmpty())
+        return;
+    if (id.startsWith(QLatin1String("pkg:"))) {
+        const QString pkg = id.mid(4);
+        const QString service = kPrefix + kAndroid + pkg;
+        if (m_players.contains(service)) {
+            m_opening = false;
+            m_openingPackage.clear();
+            if (service != m_current) {
+                pause();
+                m_pausedServices.clear();
+                m_selected = service;
+                choose();
+                emit playersChanged();
+            } else {
+                publish();
+            }
+            if (!m_shown.playing)
+                call(service, QStringLiteral("Play"));
+            return;
+        }
+        pause();
+        m_pausedServices.clear();
+        m_selected = service;
+        openPackage(pkg);
+        return;
+    }
+    if (!m_players.contains(id))
+        return;
+    m_opening = false;
+    m_openingPackage.clear();
+    if (id != m_current) {
+        pause();
+        m_pausedServices.clear();
+        m_selected = id;
+        choose();
+        emit playersChanged();
+    } else {
+        publish();
+    }
+    if (!m_shown.playing)
+        call(id, QStringLiteral("Play"));
 }
 
 void MediaPlayer::nextPlayer()
@@ -303,10 +358,49 @@ void MediaPlayer::publish()
 {
     NowPlaying np;
     QString artUrl;
-    np.player = m_preferred.name;
+    np.player = (m_opening && !m_openingApp.name.isEmpty()) ? m_openingApp.name : m_preferred.name;
     np.canOpen = m_preferred.installed();
     np.opening = m_opening;
     np.playerCount = m_players.size();
+
+    QStringList services = m_players.keys();
+    std::sort(services.begin(), services.end(), [this](const QString &a, const QString &b) {
+        const int cmp = QString::compare(m_players[a].identity, m_players[b].identity, Qt::CaseInsensitive);
+        return cmp != 0 ? cmp < 0 : a < b;
+    });
+    QStringList seenPackages;
+    for (const QString &service : services) {
+        const Player &p = m_players[service];
+        MusicChoice c;
+        c.id = service;
+        c.label = p.identity;
+        c.active = (service == m_current);
+        c.running = true;
+        c.playing = p.props.value(QStringLiteral("PlaybackStatus")).toString() == QLatin1String("Playing");
+        np.choices.append(c);
+        const QString androidPrefix = kPrefix + kAndroid;
+        if (service.startsWith(androidPrefix))
+            seenPackages.append(service.mid(androidPrefix.size()));
+    }
+    QStringList configured = m_musicApps;
+    if (!m_package.isEmpty() && !configured.contains(m_package))
+        configured.prepend(m_package);
+    for (const QString &pkg : configured) {
+        if (pkg.isEmpty() || seenPackages.contains(pkg))
+            continue;
+        const AndroidApp app = AndroidApp::find(pkg, m_launcherDirs);
+        if (!app.installed())
+            continue;
+        seenPackages.append(pkg);
+        MusicChoice c;
+        c.id = QStringLiteral("pkg:") + pkg;
+        c.label = app.name.isEmpty() ? pkg : app.name;
+        c.active = (m_opening && m_openingPackage == pkg);
+        c.running = false;
+        c.playing = false;
+        np.choices.append(c);
+    }
+
     const auto it = m_players.constFind(m_current);
     if (it != m_players.constEnd()) {
         const QVariantMap meta = it->props.value(QStringLiteral("Metadata")).toMap();
@@ -461,35 +555,50 @@ void MediaPlayer::play()
 
 void MediaPlayer::open()
 {
-    if (m_opening)
+    openPackage(m_package);
+}
+
+void MediaPlayer::openPackage(const QString &package)
+{
+    if (package.isEmpty())
         return;
-    findPreferred();
-    if (!m_preferred.installed()) {
-        emit logLine(QStringLiteral("Music: %1 is not installed").arg(m_package));
+    if (m_opening && m_openingPackage == package)
+        return;
+    const AndroidApp app = (package == m_package)
+                               ? (findPreferred(), m_preferred)
+                               : AndroidApp::find(package, m_launcherDirs);
+    if (!app.installed()) {
+        emit logLine(QStringLiteral("Music: %1 is not installed").arg(package));
         return;
     }
-    emit logLine(QStringLiteral("Music: opening %1").arg(m_preferred.name));
-    if (!m_preferred.start()) {
-        emit logLine(QStringLiteral("Music: could not run ") + m_preferred.exec);
+    emit logLine(QStringLiteral("Music: opening %1").arg(app.name));
+    if (!app.start()) {
+        emit logLine(QStringLiteral("Music: could not run ") + app.exec);
         return;
     }
     m_opening = true;
+    m_openingPackage = package;
+    m_openingApp = app;
     m_openedAt.start();
     publish();
-    QTimer::singleShot(kOpenMs, this, [this] {
-        if (!m_opening || m_openedAt.elapsed() < kOpenMs - 1000)
+    const QString targetPkg = package;
+    const QString targetName = app.name;
+    QTimer::singleShot(kOpenMs, this, [this, targetPkg, targetName] {
+        if (!m_opening || m_openingPackage != targetPkg || m_openedAt.elapsed() < kOpenMs - 1000)
             return;
         m_opening = false;
-        emit logLine(QStringLiteral("Music: %1 has nothing to play yet; choose a song on the phone").arg(m_preferred.name));
+        m_openingPackage.clear();
+        emit logLine(QStringLiteral("Music: %1 has nothing to play yet; choose a song on the phone").arg(targetName));
         publish();
     });
 }
 
 void MediaPlayer::playIfOpened()
 {
-    if (!m_opening || m_current != kPrefix + kAndroid + m_package)
+    if (!m_opening || m_current != kPrefix + kAndroid + m_openingPackage)
         return;
     m_opening = false;
+    m_openingPackage.clear();
     if (!m_shown.playing)
         call(QStringLiteral("Play"));
     publish();

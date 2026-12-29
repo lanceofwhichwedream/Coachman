@@ -21,62 +21,56 @@ Page {
             width: parent.width
             spacing: Theme.paddingSmall
 
-            PageHeader { title: "Music app" }
+            PageHeader { title: "Music apps" }
 
-            SectionHeader {
-                text: "Running players"
-                visible: coachman.activeMusicPlayers.length > 0
-            }
-            Repeater {
-                model: coachman.activeMusicPlayers
-                delegate: ListItem {
-                    contentHeight: Theme.itemSizeSmall
-                    onClicked: {
-                        coachman.selectMusicPlayer(modelData.service)
-                        pageStack.pop()
-                    }
-                    Row {
-                        x: Theme.horizontalPageMargin
-                        width: parent.width - 2 * Theme.horizontalPageMargin
-                        anchors.verticalCenter: parent.verticalCenter
-                        spacing: Theme.paddingMedium
-                        Label {
-                            text: modelData.identity
-                            color: modelData.current ? Theme.highlightColor : Theme.primaryColor
-                            truncationMode: TruncationMode.Fade
-                            width: parent.width - stateLabel.width - Theme.paddingMedium
-                        }
-                        Label {
-                            id: stateLabel
-                            text: modelData.current ? (modelData.playing ? "active · playing" : "active")
-                                                    : (modelData.playing ? "playing" : "")
-                            font.pixelSize: Theme.fontSizeExtraSmall
-                            color: Theme.secondaryColor
-                        }
-                    }
-                }
-            }
-
-            SectionHeader { text: "Preferred app to launch" }
+            SectionHeader { text: "In-car switcher" }
             Label {
                 x: Theme.horizontalPageMargin
                 width: parent.width - 2 * Theme.horizontalPageMargin
                 wrapMode: Text.Wrap
                 color: Theme.secondaryHighlightColor
                 font.pixelSize: Theme.fontSizeSmall
-                text: "Opened when you press Play in the car and no music player is running."
+                text: "Checked apps appear in the car Music screen so you can switch or launch them from the dashboard without touching the phone. Running players are always shown."
+            }
+
+            Repeater {
+                model: page.installedApps
+                delegate: TextSwitch {
+                    text: modelData.name
+                    description: modelData.package
+                    checked: coachman.carMusicApps.indexOf(modelData.package) >= 0
+                    automaticCheck: false
+                    onClicked: coachman.toggleCarMusicApp(modelData.package)
+                }
+            }
+
+            Label {
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * Theme.horizontalPageMargin
+                wrapMode: Text.Wrap
+                color: Theme.secondaryColor
+                font.pixelSize: Theme.fontSizeSmall
+                visible: page.installedApps.length === 0
+                text: "No Android apps found. Any running Sailfish or Android MPRIS player will still appear in the car."
+            }
+
+            SectionHeader { text: "Default app when pressing Play" }
+            Label {
+                x: Theme.horizontalPageMargin
+                width: parent.width - 2 * Theme.horizontalPageMargin
+                wrapMode: Text.Wrap
+                color: Theme.secondaryHighlightColor
+                font.pixelSize: Theme.fontSizeSmall
+                text: "Opened when you press Play in the car and nothing is playing yet."
             }
 
             ListItem {
                 contentHeight: Theme.itemSizeSmall
-                onClicked: {
-                    coachman.musicApp = ""
-                    pageStack.pop()
-                }
+                onClicked: coachman.musicApp = ""
                 Label {
                     x: Theme.horizontalPageMargin
                     anchors.verticalCenter: parent.verticalCenter
-                    text: "Any active player (don't auto-launch)"
+                    text: "None (pick from car screen)"
                     color: coachman.musicApp.length === 0 ? Theme.highlightColor : Theme.primaryColor
                 }
             }
@@ -84,28 +78,15 @@ Page {
             Repeater {
                 model: page.installedApps
                 delegate: ListItem {
-                    contentHeight: Theme.itemSizeMedium
-                    onClicked: {
-                        coachman.musicApp = modelData.package
-                        pageStack.pop()
-                    }
-                    Column {
+                    contentHeight: Theme.itemSizeSmall
+                    onClicked: coachman.musicApp = modelData.package
+                    Label {
                         x: Theme.horizontalPageMargin
                         width: parent.width - 2 * Theme.horizontalPageMargin
                         anchors.verticalCenter: parent.verticalCenter
-                        Label {
-                            text: modelData.name
-                            color: coachman.musicApp === modelData.package ? Theme.highlightColor : Theme.primaryColor
-                            truncationMode: TruncationMode.Fade
-                            width: parent.width
-                        }
-                        Label {
-                            text: modelData.package
-                            font.pixelSize: Theme.fontSizeExtraSmall
-                            color: Theme.secondaryColor
-                            truncationMode: TruncationMode.Fade
-                            width: parent.width
-                        }
+                        text: modelData.name
+                        color: coachman.musicApp === modelData.package ? Theme.highlightColor : Theme.primaryColor
+                        truncationMode: TruncationMode.Fade
                     }
                 }
             }

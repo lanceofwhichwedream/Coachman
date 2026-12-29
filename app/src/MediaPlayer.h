@@ -31,6 +31,8 @@ public:
     void setLauncherDirs(const QStringList &dirs); // for the tests
     QString preferredPackage() const { return m_package; }
     void setPreferredPackage(const QString &package);
+    QStringList musicApps() const { return m_musicApps; }
+    void setMusicApps(const QStringList &packages);
     QVariantList activePlayers() const; // [{service, identity, playing, current}]
 
     const NowPlaying &nowPlaying() const { return m_shown; }
@@ -42,6 +44,7 @@ public slots:
     void next();
     void previous();
     void selectService(const QString &service);
+    void activateChoice(const QString &id); // MPRIS service or "pkg:<android.package>"
     void nextPlayer();
     void refreshPosition(); // MPRIS does not announce it
     void findPreferred();   // it may have been installed since
@@ -77,6 +80,7 @@ private:
     void loadArt(const QString &url, const QString &title);
     void loadArtFile(const QString &path, int tries);
     void open();
+    void openPackage(const QString &package);
     void playIfOpened();
     void call(const QString &method);
     void call(const QString &service, const QString &method);
@@ -92,8 +96,11 @@ private:
     QString m_artTitle;
     int m_artRequest = 0;
     QString m_package;
+    QStringList m_musicApps; // Android packages shown in the car-screen switcher
     QStringList m_launcherDirs = AndroidApp::launcherDirs();
     AndroidApp m_preferred;
+    AndroidApp m_openingApp;
+    QString m_openingPackage;
     bool m_opening = false; // started from the car; play as soon as it is there
     QElapsedTimer m_openedAt;
     qint64 m_order = 0;

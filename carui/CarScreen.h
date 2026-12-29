@@ -18,6 +18,21 @@
 class QPainter;
 class QTimer;
 
+struct MusicChoice
+{
+    QString id;     // MPRIS service name or "pkg:<android.package>"
+    QString label;  // app display name shown on the car screen
+    bool active = false;
+    bool running = false;
+    bool playing = false;
+
+    bool operator==(const MusicChoice &o) const
+    {
+        return id == o.id && label == o.label && active == o.active && running == o.running && playing == o.playing;
+    }
+    bool operator!=(const MusicChoice &o) const { return !(*this == o); }
+};
+
 struct NowPlaying
 {
     bool available = false; // a music player is running
@@ -32,7 +47,8 @@ struct NowPlaying
     QString album;
     qint64 lengthMs = 0;    // 0: unknown
     qint64 positionMs = -1; // when this was reported; -1: unknown
-    int playerCount = 0;    // running MPRIS players (> 1 enables switching)
+    int playerCount = 0;    // running MPRIS players
+    QVector<MusicChoice> choices; // selectable sources (running players + configured car apps)
 
     bool operator==(const NowPlaying &o) const;
     bool operator!=(const NowPlaying &o) const { return !(*this == o); }
@@ -42,7 +58,7 @@ class CarScreen : public QObject
 {
     Q_OBJECT
 public:
-    enum class Page { Home, Maps, Places, Keyboard, Results, Plan, Music, Voice };
+    enum class Page { Home, Maps, Places, Keyboard, Results, Plan, Music, MusicApps, Voice };
     enum class Voice { Idle, Starting, Listening, Thinking };
     enum class Touch { Down, Move, Up, Cancel };
     enum Button {
@@ -55,7 +71,8 @@ public:
         Place0 = Category0 + 10,
         Result0 = Place0 + 10,
         Option0 = Result0 + 10,
-        Key0 = Option0 + 10
+        Key0 = Option0 + 10,
+        Player0 = Key0 + 60
     };
 
     explicit CarScreen(QObject *parent = nullptr);
@@ -91,6 +108,7 @@ signals:
     void next();
     void previous();
     void switchPlayer();
+    void selectMusic(const QString &id);
     void voiceStart();
     void voiceFinish(); // the driver is done speaking
     void voiceCancel();
@@ -113,6 +131,7 @@ private:
     void paintRail(QPainter &p);
     void paintHome(QPainter &p);
     void paintMusic(QPainter &p);
+    void paintMusicApps(QPainter &p);
     void paintMaps(QImage *image);
     void paintDash(QImage *image);
     void paintPlaces(QPainter &p);
@@ -172,6 +191,7 @@ private:
     QString m_typed;
     bool m_nearby = false;   // the results are from a category
     int m_firstResult = 0;
+    int m_firstPlayer = 0;
     Page m_planFrom = Page::Places;
     Page m_voiceFrom = Page::Maps;
     Voice m_voice = Voice::Idle;
