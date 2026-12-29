@@ -222,6 +222,7 @@ private:
     QGeoPositionInfoSource *m_gps = nullptr;
     bool m_mapPageOpen = false;
     bool m_gpsOn = false;
+    bool m_autoUsbActive = false; // true only while Auto-USB enabled wired mode
     Transport m_transport = Transport::None;
 
     std::unique_ptr<coachman::WirelessBootstrap> m_bootstrap;
