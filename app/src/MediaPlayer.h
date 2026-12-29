@@ -65,10 +65,13 @@ private:
     {
         QString owner;
         QString identity;
+        QString desktopEntry; // org.mpris.MediaPlayer2.DesktopEntry (if exposed)
         QVariantMap props;    // org.mpris.MediaPlayer2.Player
         qint64 positionMs = -1;
         qint64 lastPlayed = 0; // for choosing one; larger is later
     };
+
+    bool matchesNative(const QString &service, const Player &p, const QString &desktopBase, const QString &appName) const;
 
     void add(const QString &service, const QString &owner);
     void remove(const QString &service);

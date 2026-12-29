@@ -137,6 +137,28 @@ void MediaPlayer::selectService(const QString &service)
     emit playersChanged();
 }
 
+bool MediaPlayer::matchesNative(const QString &service, const Player &p, const QString &desktopBase,
+                                const QString &appName) const
+{
+    if (service.startsWith(kPrefix + kAndroid))
+        return false;
+    const auto norm = [](QString s) {
+        if (s.endsWith(QLatin1String(".desktop"), Qt::CaseInsensitive))
+            s.chop(8);
+        return s;
+    };
+    const QString base = norm(desktopBase);
+    if (!p.desktopEntry.isEmpty() && norm(p.desktopEntry).compare(base, Qt::CaseInsensitive) == 0)
+        return true;
+    const QString suffix = service.mid(kPrefix.size());
+    if (suffix.compare(base, Qt::CaseInsensitive) == 0)
+        return true;
+    if (base.startsWith(QLatin1String("harbour-"), Qt::CaseInsensitive)
+        && suffix.compare(base.mid(8), Qt::CaseInsensitive) == 0)
+        return true;
+    return !appName.isEmpty() && p.identity.compare(appName, Qt::CaseInsensitive) == 0;
+}
+
 void MediaPlayer::activateChoice(const QString &id)
 {
     if (id.isEmpty())
@@ -157,11 +179,7 @@ void MediaPlayer::activateChoice(const QString &id)
             const QString base = pkg.mid(8);
             const AndroidApp app = AndroidApp::find(pkg, m_launcherDirs);
             for (auto it = m_players.constBegin(); it != m_players.constEnd(); ++it) {
-                if (it.key().startsWith(kPrefix + kAndroid))
-                    continue;
-                const QString suffix = it.key().mid(kPrefix.size());
-                if ((!app.name.isEmpty() && it.value().identity.compare(app.name, Qt::CaseInsensitive) == 0)
-                    || suffix.compare(base, Qt::CaseInsensitive) == 0) {
+                if (matchesNative(it.key(), it.value(), base, app.name)) {
                     service = it.key();
                     break;
                 }
@@ -244,7 +262,7 @@ void MediaPlayer::add(const QString &service, const QString &owner)
     }
     m_players.insert(service, p);
     if (m_opening && m_openingPackage.startsWith(QLatin1String("desktop:"))
-        && !service.startsWith(kPrefix + kAndroid))
+        && matchesNative(service, p, m_openingPackage.mid(8), m_openingApp.name))
         m_selected = service;
     emit playersChanged();
     if (service.startsWith(kPrefix + kAndroid)) { // named by its launcher, as on the phone
@@ -252,17 +270,36 @@ void MediaPlayer::add(const QString &service, const QString &owner)
         return;
     }
 
-    QDBusMessage msg = QDBusMessage::createMethodCall(service, kPath, kPropsIf, QStringLiteral("Get"));
-    msg << kRootIf << QStringLiteral("Identity");
+    QDBusMessage msg = QDBusMessage::createMethodCall(service, kPath, kPropsIf, QStringLiteral("GetAll"));
+    msg << kRootIf;
     auto *w = new QDBusPendingCallWatcher(m_bus.asyncCall(msg, 5000), this);
     connect(w, &QDBusPendingCallWatcher::finished, this, [this, service](QDBusPendingCallWatcher *w) {
         w->deleteLater();
-        const QDBusPendingReply<QDBusVariant> r = *w;
-        if (r.isError() || !m_players.contains(service) || r.value().variant().toString().isEmpty())
+        const QDBusPendingReply<QVariantMap> r = *w;
+        if (r.isError() || !m_players.contains(service))
             return;
-        m_players[service].identity = r.value().variant().toString();
-        emit playersChanged();
-        publish();
+        const QVariantMap root = r.value();
+        const QString identity = root.value(QStringLiteral("Identity")).toString();
+        const QString desktopEntry = root.value(QStringLiteral("DesktopEntry")).toString();
+        bool changedAny = false;
+        if (!identity.isEmpty() && m_players[service].identity != identity) {
+            m_players[service].identity = identity;
+            changedAny = true;
+        }
+        if (!desktopEntry.isEmpty() && m_players[service].desktopEntry != desktopEntry) {
+            m_players[service].desktopEntry = desktopEntry;
+            changedAny = true;
+        }
+        if (m_opening && m_openingPackage.startsWith(QLatin1String("desktop:"))
+            && matchesNative(service, m_players[service], m_openingPackage.mid(8), m_openingApp.name)) {
+            m_selected = service;
+            choose();
+            playIfOpened();
+        }
+        if (changedAny) {
+            emit playersChanged();
+            publish();
+        }
     });
     fetch(service);
 }
@@ -394,8 +431,6 @@ void MediaPlayer::publish()
         return cmp != 0 ? cmp < 0 : a < b;
     });
     QStringList seenPackages;
-    QStringList seenNativeNames;
-    QStringList seenNativeServices;
     for (const QString &service : services) {
         const Player &p = m_players[service];
         MusicChoice c;
@@ -406,12 +441,8 @@ void MediaPlayer::publish()
         c.playing = p.props.value(QStringLiteral("PlaybackStatus")).toString() == QLatin1String("Playing");
         np.choices.append(c);
         const QString androidPrefix = kPrefix + kAndroid;
-        if (service.startsWith(androidPrefix)) {
+        if (service.startsWith(androidPrefix))
             seenPackages.append(service.mid(androidPrefix.size()));
-        } else {
-            seenNativeNames.append(p.identity.toLower());
-            seenNativeServices.append(service.mid(kPrefix.size()).toLower());
-        }
     }
     for (const QString &pkg : m_musicApps) {
         if (pkg.isEmpty() || seenPackages.contains(pkg))
@@ -420,8 +451,15 @@ void MediaPlayer::publish()
         if (!app.installed())
             continue;
         if (pkg.startsWith(QLatin1String("desktop:"))) {
-            const QString base = pkg.mid(8).toLower();
-            if (seenNativeServices.contains(base) || seenNativeNames.contains(app.name.toLower()))
+            const QString base = pkg.mid(8);
+            bool alreadyRunning = false;
+            for (auto it = m_players.constBegin(); it != m_players.constEnd(); ++it) {
+                if (matchesNative(it.key(), it.value(), base, app.name)) {
+                    alreadyRunning = true;
+                    break;
+                }
+            }
+            if (alreadyRunning)
                 continue;
         }
         seenPackages.append(pkg);
@@ -630,9 +668,14 @@ void MediaPlayer::playIfOpened()
 {
     if (!m_opening || m_current.isEmpty())
         return;
-    const bool matched = m_openingPackage.startsWith(QLatin1String("desktop:"))
-                             ? (!m_current.startsWith(kPrefix + kAndroid) && m_current == m_selected)
-                             : (m_current == kPrefix + kAndroid + m_openingPackage);
+    bool matched = false;
+    if (m_openingPackage.startsWith(QLatin1String("desktop:"))) {
+        const auto it = m_players.constFind(m_current);
+        matched = (it != m_players.constEnd())
+                  && matchesNative(m_current, it.value(), m_openingPackage.mid(8), m_openingApp.name);
+    } else {
+        matched = (m_current == kPrefix + kAndroid + m_openingPackage);
+    }
     if (!matched)
         return;
     m_opening = false;
