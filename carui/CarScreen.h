@@ -61,7 +61,7 @@ public:
     enum class Page { Home, Maps, Places, Keyboard, Results, Plan, Music, MusicApps, Voice };
     enum class Voice { Idle, Starting, Listening, Thinking };
     enum class Touch { Down, Move, Up, Cancel };
-    enum Button {
+    enum Button : int {
         None, NavHome, NavMaps, NavMusic, OpenMusic, SwitchPlayer, Previous, PlayPause, Next,
         ZoomIn, ZoomOut, Recenter, Overview, Mute, WhereTo, EndRoute, OpenMap, Back,
         SearchField, Erase, Space, DoSearch, MoreUp, MoreDown, StartRoute, SwitchPlan,
