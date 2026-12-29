@@ -141,6 +141,15 @@ void MediaPlayer::activateChoice(const QString &id)
 {
     if (id.isEmpty())
         return;
+    const auto pauseOthers = [this](const QString &keep) {
+        m_pausedServices.clear();
+        for (auto it = m_players.constBegin(); it != m_players.constEnd(); ++it) {
+            if (it.key() == keep)
+                continue;
+            if (it.value().props.value(QStringLiteral("PlaybackStatus")).toString() == QLatin1String("Playing"))
+                call(it.key(), QStringLiteral("Pause"));
+        }
+    };
     if (id.startsWith(QLatin1String("pkg:"))) {
         const QString pkg = id.mid(4);
         const QString service = kPrefix + kAndroid + pkg;
@@ -148,8 +157,7 @@ void MediaPlayer::activateChoice(const QString &id)
             m_opening = false;
             m_openingPackage.clear();
             if (service != m_current) {
-                pause();
-                m_pausedServices.clear();
+                pauseOthers(service);
                 m_selected = service;
                 choose();
                 emit playersChanged();
@@ -160,8 +168,7 @@ void MediaPlayer::activateChoice(const QString &id)
                 call(service, QStringLiteral("Play"));
             return;
         }
-        pause();
-        m_pausedServices.clear();
+        pauseOthers(QString());
         m_selected = service;
         openPackage(pkg);
         return;
@@ -171,8 +178,7 @@ void MediaPlayer::activateChoice(const QString &id)
     m_opening = false;
     m_openingPackage.clear();
     if (id != m_current) {
-        pause();
-        m_pausedServices.clear();
+        pauseOthers(id);
         m_selected = id;
         choose();
         emit playersChanged();
