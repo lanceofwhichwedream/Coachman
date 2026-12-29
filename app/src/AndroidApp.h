@@ -7,9 +7,11 @@
 
 #include <QString>
 #include <QStringList>
+#include <QVector>
 
 struct AndroidApp
 {
+    QString package;
     QString name;
     QString exec; // empty: not installed
 
@@ -18,4 +20,5 @@ struct AndroidApp
 
     static QStringList launcherDirs();
     static AndroidApp find(const QString &package, const QStringList &dirs = launcherDirs());
+    static QVector<AndroidApp> listAll(const QStringList &dirs = launcherDirs());
 };

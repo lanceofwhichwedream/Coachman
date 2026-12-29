@@ -17,6 +17,7 @@
 #include <QHash>
 #include <QImage>
 #include <QObject>
+#include <QVariantList>
 #include <QVariantMap>
 
 class QNetworkAccessManager;
@@ -28,6 +29,9 @@ public:
     MediaPlayer(const QDBusConnection &bus, QNetworkAccessManager *net, const QString &preferredPackage,
                 QObject *parent = nullptr);
     void setLauncherDirs(const QStringList &dirs); // for the tests
+    QString preferredPackage() const { return m_package; }
+    void setPreferredPackage(const QString &package);
+    QVariantList activePlayers() const; // [{service, identity, playing, current}]
 
     const NowPlaying &nowPlaying() const { return m_shown; }
 
@@ -37,12 +41,15 @@ public slots:
     void play();
     void next();
     void previous();
+    void selectService(const QString &service);
+    void nextPlayer();
     void refreshPosition(); // MPRIS does not announce it
     void findPreferred();   // it may have been installed since
 
 signals:
     void changed(const NowPlaying &np);
     void artChanged(const QImage &art); // null while there is none
+    void playersChanged();
     void logLine(const QString &line);
 
 private slots:
@@ -77,6 +84,7 @@ private:
     QNetworkAccessManager *m_net;
     QHash<QString, Player> m_players;
     QString m_current;
+    QString m_selected; // explicit user pick; takes precedence while running
     NowPlaying m_shown;
     QString m_artUrl;
     QString m_artTitle;

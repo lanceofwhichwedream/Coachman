@@ -32,6 +32,7 @@ struct NowPlaying
     QString album;
     qint64 lengthMs = 0;    // 0: unknown
     qint64 positionMs = -1; // when this was reported; -1: unknown
+    int playerCount = 0;    // running MPRIS players (> 1 enables switching)
 
     bool operator==(const NowPlaying &o) const;
     bool operator!=(const NowPlaying &o) const { return !(*this == o); }
@@ -45,7 +46,7 @@ public:
     enum class Voice { Idle, Starting, Listening, Thinking };
     enum class Touch { Down, Move, Up, Cancel };
     enum Button {
-        None, NavHome, NavMaps, NavMusic, OpenMusic, Previous, PlayPause, Next,
+        None, NavHome, NavMaps, NavMusic, OpenMusic, SwitchPlayer, Previous, PlayPause, Next,
         ZoomIn, ZoomOut, Recenter, Overview, Mute, WhereTo, EndRoute, OpenMap, Back,
         SearchField, Erase, Space, DoSearch, MoreUp, MoreDown, StartRoute, SwitchPlan,
         Speak,
@@ -89,6 +90,7 @@ signals:
     void playPause();
     void next();
     void previous();
+    void switchPlayer();
     void voiceStart();
     void voiceFinish(); // the driver is done speaking
     void voiceCancel();
