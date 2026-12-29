@@ -93,7 +93,6 @@ void MediaPlayer::setPreferredPackage(const QString &package)
         return;
     m_package = package;
     m_opening = false;
-    m_selected.clear();
     findPreferred();
     choose();
 }
