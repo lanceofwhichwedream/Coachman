@@ -1498,8 +1498,6 @@ void Controller::updateAutoUsb()
     if (!autoUsbEnabled())
         return;
     const QStringList tracked = autoUsbDevices();
-    if (tracked.isEmpty())
-        return;
     bool anyConnected = false;
     for (const QString &path : tracked) {
         if (m_bt->isDeviceConnected(path)) {
