@@ -212,6 +212,8 @@ Controller::Controller(QObject *parent)
 
 Controller::~Controller()
 {
+    if (autoUsbEnabled() && wiredEnabled())
+        setWiredEnabled(false);
     m_video->stop();
     m_sound->stop();
     m_voicePool.waitForDone();
