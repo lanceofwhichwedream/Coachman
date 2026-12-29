@@ -405,10 +405,15 @@ void MediaPlayer::loadArt(const QString &url, const QString &title)
 
 void MediaPlayer::call(const QString &method)
 {
-    if (m_current.isEmpty())
+    call(m_current, method);
+}
+
+void MediaPlayer::call(const QString &service, const QString &method)
+{
+    if (service.isEmpty())
         return;
     auto *w = new QDBusPendingCallWatcher(
-        m_bus.asyncCall(QDBusMessage::createMethodCall(m_current, kPath, kPlayerIf, method), 5000), this);
+        m_bus.asyncCall(QDBusMessage::createMethodCall(service, kPath, kPlayerIf, method), 5000), this);
     connect(w, &QDBusPendingCallWatcher::finished, this, [this, method](QDBusPendingCallWatcher *w) {
         w->deleteLater();
         if (w->isError())
@@ -418,6 +423,7 @@ void MediaPlayer::call(const QString &method)
 
 void MediaPlayer::playPause()
 {
+    m_pausedServices.clear();
     if (m_current.isEmpty())
         open();
     else
@@ -426,25 +432,28 @@ void MediaPlayer::playPause()
 
 bool MediaPlayer::pause()
 {
-    bool paused = false;
+    m_pausedServices.clear();
     for (auto it = m_players.constBegin(); it != m_players.constEnd(); ++it) {
         if (it.value().status != QLatin1String("Playing"))
             continue;
-        auto *w = new QDBusPendingCallWatcher(
-            m_bus.asyncCall(QDBusMessage::createMethodCall(it.key(), kPath, kPlayerIf, QStringLiteral("Pause")), 5000),
-            this);
-        connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *w) {
-            w->deleteLater();
-            if (w->isError())
-                emit logLine(QStringLiteral("Music: Pause failed: %1").arg(w->error().message()));
-        });
-        paused = true;
+        call(it.key(), QStringLiteral("Pause"));
+        m_pausedServices.append(it.key());
     }
-    return paused;
+    return !m_pausedServices.isEmpty();
 }
 
 void MediaPlayer::play()
 {
+    if (!m_pausedServices.isEmpty()) {
+        const QStringList toResume = m_pausedServices;
+        m_pausedServices.clear();
+        for (const QString &service : toResume) {
+            const auto it = m_players.constFind(service);
+            if (it != m_players.constEnd() && it.value().status != QLatin1String("Playing"))
+                call(service, QStringLiteral("Play"));
+        }
+        return;
+    }
     if (!m_shown.playing)
         call(QStringLiteral("Play"));
 }

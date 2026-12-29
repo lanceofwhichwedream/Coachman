@@ -79,12 +79,14 @@ private:
     void open();
     void playIfOpened();
     void call(const QString &method);
+    void call(const QString &service, const QString &method);
 
     QDBusConnection m_bus;
     QNetworkAccessManager *m_net;
     QHash<QString, Player> m_players;
     QString m_current;
     QString m_selected; // explicit user pick; takes precedence while running
+    QStringList m_pausedServices; // services paused by pause(), resumed by play()
     NowPlaying m_shown;
     QString m_artUrl;
     QString m_artTitle;
