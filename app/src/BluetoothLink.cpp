@@ -47,6 +47,9 @@ void BluezProfileAdaptor::RequestDisconnection(const QDBusObjectPath &device)
 BluetoothLink::BluetoothLink(QObject *parent) : QObject(parent)
 {
     new BluezProfileAdaptor(this);
+    bus().connect(QString::fromLatin1(kBluez), QString(), QStringLiteral("org.freedesktop.DBus.Properties"),
+                  QStringLiteral("PropertiesChanged"), this,
+                  SLOT(onDevicePropertiesChanged(QString, QVariantMap, QStringList)));
 }
 
 BluetoothLink::~BluetoothLink()
@@ -136,6 +139,27 @@ QString BluetoothLink::deviceName(const QString &path) const
     msg << QStringLiteral("org.bluez.Device1") << QStringLiteral("Alias");
     const QDBusReply<QVariant> reply = bus().call(msg);
     return reply.isValid() ? reply.value().toString() : path;
+}
+
+bool BluetoothLink::isDeviceConnected(const QString &devicePath) const
+{
+    if (devicePath.isEmpty())
+        return false;
+    QDBusMessage msg = QDBusMessage::createMethodCall(kBluez, devicePath, "org.freedesktop.DBus.Properties", "Get");
+    msg << QStringLiteral("org.bluez.Device1") << QStringLiteral("Connected");
+    const QDBusReply<QVariant> reply = bus().call(msg);
+    return reply.isValid() && reply.value().toBool();
+}
+
+void BluetoothLink::onDevicePropertiesChanged(const QString &interface, const QVariantMap &changed,
+                                              const QStringList &)
+{
+    if (interface != QLatin1String("org.bluez.Device1"))
+        return;
+    const auto it = changed.constFind(QStringLiteral("Connected"));
+    if (it == changed.constEnd())
+        return;
+    emit deviceConnectionChanged(message().path(), it.value().toBool());
 }
 
 void BluetoothLink::connectTo(const QString &devicePath)
