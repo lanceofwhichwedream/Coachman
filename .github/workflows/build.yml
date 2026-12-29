@@ -2,37 +2,66 @@ name: Build and release
 
 # Every push to main is tested, built for Sailfish OS (aarch64 + armv7hl) and
 # published as a GitHub release with the RPMs and the PC test tools attached.
-# Pull requests and other branches get the same checks, without a release.
+# Pull requests are tested and built for aarch64 only, without a release.
+# Run it by hand on a branch to check everything a release needs.
 
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
 
 concurrency:
   group: build-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+permissions:
+  contents: read
 
 env:
-  SFOS_RELEASE: 5.2.0.15
+  SFOS_RELEASE: 5.2.0.15 # also in sdk-image.yml
+  # Forks count their runs from 1; start above upstream's packages so that the
+  # phone takes a fork's build as an update, not a downgrade.
+  BUILD_OFFSET: ${{ github.event.repository.fork && 1000 || 0 }}
 
 jobs:
   core:
     name: Protocol tests
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 300M
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
     steps:
       - uses: actions/checkout@v4
       - name: Install build tools
-        run: sudo apt-get update && sudo apt-get install -y cmake g++ libssl-dev ffmpeg qtbase5-dev qtpositioning5-dev dbus fonts-dejavu-core libpulse-dev pulseaudio pulseaudio-utils
+        # The runner already has cmake, g++, libssl-dev, dbus and the DejaVu fonts.
+        run: |
+          printf '%s\n' 'Acquire::Retries "3";' 'Acquire::http::Timeout "20";' |
+            sudo tee /etc/apt/apt.conf.d/99ci-timeouts
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            ccache ffmpeg qtbase5-dev libpulse-dev pulseaudio pulseaudio-utils
+      - name: Compiler cache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-core-${{ github.run_id }}
+          restore-keys: ccache-core-
       - name: Fetch the H.264 encoder and the voice
         run: tools/fetch-openh264.sh && tools/fetch-flite.sh
       - name: Build with sanitizers
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug \
                 -DCMAKE_CXX_FLAGS="-fsanitize=address,undefined -fno-sanitize-recover=all"
+          ccache --zero-stats
           cmake --build build -j"$(nproc)"
+          ccache --show-stats
       - name: Run tests
-        run: ctest --test-dir build --output-on-failure
+        # Each test has its own D-Bus or PulseAudio, and its own file names in screens/.
+        run: ctest --test-dir build --output-on-failure -j"$(nproc)"
       - uses: actions/upload-artifact@v4
         with:
           name: car-screens
@@ -64,11 +93,14 @@ jobs:
 
   pc-tools:
     name: PC test tools
+    # Pull requests build the same tools in the core job.
+    if: github.event_name != 'pull_request'
     # Built on 22.04 so the binaries also run on Linux Mint 21.x and newer.
+    # The runner already has cmake, g++ and libssl-dev.
     runs-on: ubuntu-22.04
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get update && sudo apt-get install -y cmake g++ libssl-dev
       - name: Build
         run: |
           cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCOACHMAN_BUILD_TESTS=OFF
@@ -85,41 +117,48 @@ jobs:
   sailfish:
     name: Sailfish OS ${{ matrix.arch }}
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
     strategy:
       fail-fast: false
       matrix:
-        arch: [aarch64, armv7hl]
+        arch: ${{ fromJSON(github.event_name == 'pull_request' && '["aarch64"]' || '["aarch64", "armv7hl"]') }}
     steps:
       - uses: actions/checkout@v4
       - name: Number the package by build
         # A rising Release number lets the phone install each build as an update.
         run: |
-          sed -i "s/^Release:.*/Release:    ${{ github.run_number }}/" rpm/harbour-coachman.spec
+          sed -i "s/^Release:.*/Release:    $((BUILD_OFFSET + GITHUB_RUN_NUMBER))/" rpm/harbour-coachman.spec
           grep '^Release' rpm/harbour-coachman.spec
-      - name: Free disk space for the SDK image
-        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
       - name: Fetch the H.264 encoder and the voice
         run: tools/fetch-openh264.sh && tools/fetch-flite.sh
-      - name: Build RPM in the Sailfish SDK
-        # The coderus/sailfishos-platform-sdk image carries the Sailfish build targets (mb2).
+      - name: Compiler cache
+        uses: actions/cache@v4
+        with:
+          path: .ccache
+          key: ccache-sailfish-${{ env.SFOS_RELEASE }}-${{ matrix.arch }}-${{ github.run_id }}
+          restore-keys: ccache-sailfish-${{ env.SFOS_RELEASE }}-${{ matrix.arch }}-
+      - name: Get the Sailfish SDK
+        # Our own image from sdk-image.yml or, until that has published one, the full SDK.
         env:
+          GH_TOKEN: ${{ github.token }}
           ARCH: ${{ matrix.arch }}
         run: |
-          mkdir -p RPMS && chmod a+w RPMS
-          docker run --rm --privileged \
-            -v "$GITHUB_WORKSPACE":/workspace \
-            -e SFOS_RELEASE -e ARCH \
-            "coderus/sailfishos-platform-sdk:${SFOS_RELEASE}" \
-            /bin/bash -c 'set -ex
-              mkdir -p ~/build && cp -r /workspace/. ~/build/ && cd ~/build
-              rm -rf RPMS build
-              mb2 -t "SailfishOS-${SFOS_RELEASE}-${ARCH}" build
-              # Sailfish OS 5.x phones (the Commodore Callback 8020 on 5.3) only carry OpenSSL 3.
-              if rpm -qpR RPMS/*.rpm | grep -E "lib(ssl|crypto)\.so\.1"; then
-                echo "RPM wants OpenSSL 1.x, which current phones do not carry"; exit 1
-              fi
-              cp RPMS/*.rpm /workspace/RPMS/'
-          ls -l RPMS
+          image=$(ci/sailfish-sdk/image-ref.sh "$GITHUB_REPOSITORY_OWNER" "$SFOS_RELEASE" "$ARCH")
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin || true
+          if ! docker pull -q "$image"; then
+            echo "::notice::$image is not published; using the full Sailfish SDK image"
+            image="coderus/sailfishos-platform-sdk:${SFOS_RELEASE}"
+            ci/free-disk-space.sh 30
+            docker pull -q "$image"
+          fi
+          echo "SDK_IMAGE=$image" >> "$GITHUB_ENV"
+      - name: Build RPM in the Sailfish SDK
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: ci/sailfish-sdk/build-rpm.sh "$SDK_IMAGE" "$SFOS_RELEASE" "$ARCH"
       - uses: actions/upload-artifact@v4
         with:
           name: rpm-${{ matrix.arch }}
@@ -145,7 +184,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=$(sed -n 's/^Version: *//p' rpm/harbour-coachman.spec)
-          build=${{ github.run_number }}
+          build=$((BUILD_OFFSET + GITHUB_RUN_NUMBER))
           tag="v${version}-build${build}"
           {
             echo "Automatic build of \`${GITHUB_SHA::7}\` for Sailfish OS ${SFOS_RELEASE} and newer."

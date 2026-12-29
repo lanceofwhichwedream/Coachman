@@ -8,3 +8,4 @@ RPMS/
 .sfdk/
 
 third_party/
+.ccache/

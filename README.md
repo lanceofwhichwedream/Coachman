@@ -284,6 +284,14 @@ the PC test tools. If any step fails, no release is made for that push. On the p
 devel-su pkcon install-local harbour-coachman-*.aarch64.rpm
 ```
 
+Pull requests run the protocol tests and build the aarch64 RPM. To check the armv7hl RPM and
+the PC tools before merging too, run **Build and release** by hand on the branch.
+
+CI builds the RPMs in a cut-down copy of the Sailfish SDK that the **Sailfish SDK image**
+workflow publishes to the GitHub Container Registry, and in the full SDK image when there is
+none. It publishes a new one by itself when `ci/` or the spec changes on `main`. In a fork,
+build numbers start at 1001 so that its RPMs install over upstream's.
+
 ## Build the Sailfish app yourself
 
 With the [Sailfish SDK](https://docs.sailfishos.org/Tools/Sailfish_SDK/):
@@ -311,6 +319,7 @@ voice/       text to speech
 tools/       coachman-fakehu (pretend car over TCP), coachman-usbhost (pretend car over USB),
              coachman-phone (PC phone side), usbd/ (the phone's wired-mode helper)
 tests/       protocol tests, run in CI with sanitizers
+ci/          the Sailfish SDK image and scripts that CI builds with
 app/         Sailfish app: Qt 5 / Silica UI, MPRIS, BlueZ, ConnMan
 rpm/         package spec
 ```
