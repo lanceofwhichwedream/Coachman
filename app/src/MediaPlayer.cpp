@@ -434,7 +434,7 @@ bool MediaPlayer::pause()
 {
     m_pausedServices.clear();
     for (auto it = m_players.constBegin(); it != m_players.constEnd(); ++it) {
-        if (it.value().status != QLatin1String("Playing"))
+        if (it.value().props.value(QStringLiteral("PlaybackStatus")).toString() != QLatin1String("Playing"))
             continue;
         call(it.key(), QStringLiteral("Pause"));
         m_pausedServices.append(it.key());
@@ -449,7 +449,8 @@ void MediaPlayer::play()
         m_pausedServices.clear();
         for (const QString &service : toResume) {
             const auto it = m_players.constFind(service);
-            if (it != m_players.constEnd() && it.value().status != QLatin1String("Playing"))
+            if (it != m_players.constEnd()
+                && it.value().props.value(QStringLiteral("PlaybackStatus")).toString() != QLatin1String("Playing"))
                 call(service, QStringLiteral("Play"));
         }
         return;
