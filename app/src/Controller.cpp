@@ -212,8 +212,8 @@ Controller::Controller(QObject *parent)
 
 Controller::~Controller()
 {
-    if (m_autoUsbActive && wiredEnabled())
-        setWiredEnabled(false);
+    if (m_autoUsbActive && !m_settings.value(QStringLiteral("wiredEnabled"), false).toBool())
+        m_usb->setEnabled(false, usbSwitchMode());
     m_video->stop();
     m_sound->stop();
     m_voicePool.waitForDone();
@@ -1398,12 +1398,13 @@ bool Controller::wirelessAvailable() const
 
 bool Controller::wiredEnabled() const
 {
-    return m_settings.value(QStringLiteral("wiredEnabled"), false).toBool();
+    return m_autoUsbActive || m_settings.value(QStringLiteral("wiredEnabled"), false).toBool();
 }
 
 void Controller::setWiredEnabled(bool on)
 {
-    if (on == wiredEnabled())
+    const bool manual = m_settings.value(QStringLiteral("wiredEnabled"), false).toBool();
+    if (on == wiredEnabled() && on == manual)
         return;
     if (on && !haveCertificate()) {
         setStatus(QStringLiteral("Add a phone certificate in Settings"), false);
@@ -1499,11 +1500,20 @@ void Controller::onBluetoothDeviceConnectionChanged(const QString &devicePath, b
 
 void Controller::updateAutoUsb()
 {
-    if (!autoUsbEnabled()) {
-        if (m_autoUsbActive && wiredEnabled() && m_transport != Transport::Usb) {
-            log(QStringLiteral("Auto-USB disabled; restoring usb-moded"));
-            setWiredEnabled(false);
+    const bool manual = m_settings.value(QStringLiteral("wiredEnabled"), false).toBool();
+    auto disableAuto = [this, manual](const QString &reason) {
+        if (!m_autoUsbActive || m_transport == Transport::Usb)
+            return;
+        m_autoUsbActive = false;
+        emit settingsChanged();
+        if (!manual) {
+            log(reason);
+            m_usb->setEnabled(false, usbSwitchMode());
         }
+    };
+
+    if (!autoUsbEnabled()) {
+        disableAuto(QStringLiteral("Auto-USB disabled; restoring usb-moded"));
         return;
     }
     const QStringList tracked = autoUsbDevices();
@@ -1522,11 +1532,11 @@ void Controller::updateAutoUsb()
             }
             log(QStringLiteral("Auto-USB: car Bluetooth connected; enabling wired USB"));
             m_autoUsbActive = true;
-            setWiredEnabled(true);
+            emit settingsChanged();
+            m_usb->setEnabled(true, usbSwitchMode());
         }
-    } else if (m_autoUsbActive && wiredEnabled() && m_transport != Transport::Usb) {
-        log(QStringLiteral("Auto-USB: car Bluetooth disconnected; disabling wired USB and restoring usb-moded"));
-        setWiredEnabled(false);
+    } else {
+        disableAuto(QStringLiteral("Auto-USB: car Bluetooth disconnected; disabling wired USB and restoring usb-moded"));
     }
 }
 
