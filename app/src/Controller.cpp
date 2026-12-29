@@ -1447,6 +1447,7 @@ void Controller::setMusicApp(const QString &package)
         return;
     m_settings.setValue(QStringLiteral("preferredMusicApp"), package);
     m_media->setPreferredPackage(package);
+    m_media->setMusicApps(carMusicApps());
     emit settingsChanged();
 }
 
