@@ -75,9 +75,11 @@ AndroidApp AndroidApp::find(const QString &package, const QStringList &dirs)
     if (package.startsWith(kDesktopPrefix)) {
         const QString file = package.mid(kDesktopPrefix.size()) + QStringLiteral(".desktop");
         for (const QString &dir : dirs) {
-            const AndroidApp app = parseLauncher(dir + QLatin1Char('/') + file);
-            if (app.package == package && app.installed())
-                return app;
+            const QString path = dir + QLatin1Char('/') + file;
+            if (!QFileInfo::exists(path))
+                continue;
+            const AndroidApp app = parseLauncher(path);
+            return (app.package == package && app.installed()) ? app : AndroidApp();
         }
         return AndroidApp();
     }
@@ -95,14 +97,18 @@ AndroidApp AndroidApp::find(const QString &package, const QStringList &dirs)
 QVector<AndroidApp> AndroidApp::listAll(const QStringList &dirs)
 {
     QVector<AndroidApp> out;
-    QSet<QString> seen;
+    QSet<QString> seenFiles;
+    QSet<QString> seenPackages;
     for (const QString &dir : dirs) {
         const QStringList files = QDir(dir).entryList({QStringLiteral("*.desktop")}, QDir::Files);
         for (const QString &file : files) {
-            const AndroidApp app = parseLauncher(dir + QLatin1Char('/') + file);
-            if (!app.installed() || app.package.isEmpty() || app.name.isEmpty() || seen.contains(app.package))
+            if (seenFiles.contains(file))
                 continue;
-            seen.insert(app.package);
+            seenFiles.insert(file);
+            const AndroidApp app = parseLauncher(dir + QLatin1Char('/') + file);
+            if (!app.installed() || app.package.isEmpty() || app.name.isEmpty() || seenPackages.contains(app.package))
+                continue;
+            seenPackages.insert(app.package);
             out.append(app);
         }
     }
