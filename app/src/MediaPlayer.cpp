@@ -388,10 +388,7 @@ void MediaPlayer::publish()
         if (service.startsWith(androidPrefix))
             seenPackages.append(service.mid(androidPrefix.size()));
     }
-    QStringList configured = m_musicApps;
-    if (!m_package.isEmpty() && !configured.contains(m_package))
-        configured.prepend(m_package);
-    for (const QString &pkg : configured) {
+    for (const QString &pkg : m_musicApps) {
         if (pkg.isEmpty() || seenPackages.contains(pkg))
             continue;
         const AndroidApp app = AndroidApp::find(pkg, m_launcherDirs);
