@@ -212,8 +212,12 @@ Controller::Controller(QObject *parent)
 
 Controller::~Controller()
 {
-    if (m_autoUsbActive && !m_settings.value(QStringLiteral("wiredEnabled"), false).toBool())
+    if (m_autoUsbActive && !m_settings.value(QStringLiteral("wiredEnabled"), false).toBool()) {
+        m_autoUsbActive = false;
+        if (m_transport == Transport::Usb)
+            stop();
         m_usb->setEnabled(false, usbSwitchMode());
+    }
     m_video->stop();
     m_sound->stop();
     m_voicePool.waitForDone();
