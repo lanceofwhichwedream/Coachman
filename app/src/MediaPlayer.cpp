@@ -427,10 +427,21 @@ void MediaPlayer::playPause()
 
 bool MediaPlayer::pause()
 {
-    if (m_current.isEmpty() || !m_shown.playing)
-        return false;
-    call(QStringLiteral("Pause"));
-    return true;
+    bool paused = false;
+    for (auto it = m_players.constBegin(); it != m_players.constEnd(); ++it) {
+        if (it.value().status != QLatin1String("Playing"))
+            continue;
+        auto *w = new QDBusPendingCallWatcher(
+            m_bus.asyncCall(QDBusMessage::createMethodCall(it.key(), kPath, kPlayerIf, QStringLiteral("Pause")), 5000),
+            this);
+        connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *w) {
+            w->deleteLater();
+            if (w->isError())
+                emit logLine(QStringLiteral("Music: Pause failed: %1").arg(w->error().message()));
+        });
+        paused = true;
+    }
+    return paused;
 }
 
 void MediaPlayer::play()
