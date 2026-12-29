@@ -17,6 +17,8 @@
 #include <QTimer>
 #include <QUrl>
 
+#include <algorithm>
+
 namespace {
 const QString kPrefix = QStringLiteral("org.mpris.MediaPlayer2.");
 const QString kPath = QStringLiteral("/org/mpris/MediaPlayer2");
@@ -85,9 +87,63 @@ void MediaPlayer::setLauncherDirs(const QStringList &dirs)
     findPreferred();
 }
 
+void MediaPlayer::setPreferredPackage(const QString &package)
+{
+    if (package == m_package)
+        return;
+    m_package = package;
+    m_opening = false;
+    findPreferred();
+    choose();
+}
+
+QVariantList MediaPlayer::activePlayers() const
+{
+    QStringList services = m_players.keys();
+    std::sort(services.begin(), services.end(), [this](const QString &a, const QString &b) {
+        const int cmp = QString::compare(m_players[a].identity, m_players[b].identity, Qt::CaseInsensitive);
+        return cmp != 0 ? cmp < 0 : a < b;
+    });
+    QVariantList out;
+    for (const QString &service : services) {
+        const Player &p = m_players[service];
+        QVariantMap item;
+        item.insert(QStringLiteral("service"), service);
+        item.insert(QStringLiteral("identity"), p.identity);
+        item.insert(QStringLiteral("playing"), p.props.value(QStringLiteral("PlaybackStatus")).toString() == QLatin1String("Playing"));
+        item.insert(QStringLiteral("current"), service == m_current);
+        out.append(item);
+    }
+    return out;
+}
+
+void MediaPlayer::selectService(const QString &service)
+{
+    if (service.isEmpty() || !m_players.contains(service)) {
+        m_selected.clear();
+    } else {
+        m_selected = service;
+    }
+    choose();
+    emit playersChanged();
+}
+
+void MediaPlayer::nextPlayer()
+{
+    if (m_players.size() < 2)
+        return;
+    QStringList services = m_players.keys();
+    std::sort(services.begin(), services.end(), [this](const QString &a, const QString &b) {
+        const int cmp = QString::compare(m_players[a].identity, m_players[b].identity, Qt::CaseInsensitive);
+        return cmp != 0 ? cmp < 0 : a < b;
+    });
+    const int idx = services.indexOf(m_current);
+    selectService(services.at((idx + 1) % services.size()));
+}
+
 void MediaPlayer::findPreferred()
 {
-    m_preferred = AndroidApp::find(m_package, m_launcherDirs);
+    m_preferred = m_package.isEmpty() ? AndroidApp() : AndroidApp::find(m_package, m_launcherDirs);
     publish();
 }
 
@@ -110,6 +166,7 @@ void MediaPlayer::add(const QString &service, const QString &owner)
         p.identity = app.name.isEmpty() ? p.identity.mid(kAndroid.size()) : app.name;
     }
     m_players.insert(service, p);
+    emit playersChanged();
     if (service.startsWith(kPrefix + kAndroid)) { // named by its launcher, as on the phone
         fetch(service);
         return;
@@ -124,6 +181,7 @@ void MediaPlayer::add(const QString &service, const QString &owner)
         if (r.isError() || !m_players.contains(service) || r.value().variant().toString().isEmpty())
             return;
         m_players[service].identity = r.value().variant().toString();
+        emit playersChanged();
         publish();
     });
     fetch(service);
@@ -131,8 +189,12 @@ void MediaPlayer::add(const QString &service, const QString &owner)
 
 void MediaPlayer::remove(const QString &service)
 {
-    if (m_players.remove(service))
+    if (m_players.remove(service)) {
+        if (m_selected == service)
+            m_selected.clear();
         choose();
+        emit playersChanged();
+    }
 }
 
 void MediaPlayer::fetch(const QString &service)
@@ -210,23 +272,28 @@ void MediaPlayer::apply(const QString &service, const QVariantMap &changed)
 
 void MediaPlayer::choose()
 {
-    const QString preferred = kPrefix + kAndroid + m_package;
     QString best;
-    bool bestPlaying = false;
-    qint64 bestOrder = -1;
-    for (auto it = m_players.constBegin(); it != m_players.constEnd(); ++it) {
-        const bool playing = it->props.value(QStringLiteral("PlaybackStatus")).toString() == QLatin1String("Playing");
-        const qint64 order = it.key() == preferred ? m_order + 1 : it->lastPlayed;
-        if (best.isEmpty() || (playing && !bestPlaying) || (playing == bestPlaying && order > bestOrder)) {
-            best = it.key();
-            bestPlaying = playing;
-            bestOrder = order;
+    if (!m_selected.isEmpty() && m_players.contains(m_selected)) {
+        best = m_selected;
+    } else {
+        const QString preferred = m_package.isEmpty() ? QString() : kPrefix + kAndroid + m_package;
+        bool bestPlaying = false;
+        qint64 bestOrder = -1;
+        for (auto it = m_players.constBegin(); it != m_players.constEnd(); ++it) {
+            const bool playing = it->props.value(QStringLiteral("PlaybackStatus")).toString() == QLatin1String("Playing");
+            const qint64 order = !preferred.isEmpty() && it.key() == preferred ? m_order + 1 : it->lastPlayed;
+            if (best.isEmpty() || (playing && !bestPlaying) || (playing == bestPlaying && order > bestOrder)) {
+                best = it.key();
+                bestPlaying = playing;
+                bestOrder = order;
+            }
         }
     }
     if (best != m_current) {
         m_current = best;
         emit logLine(best.isEmpty() ? QStringLiteral("Music: no player running")
                                     : QStringLiteral("Music: following %1").arg(m_players[best].identity));
+        emit playersChanged();
         refreshPosition();
     }
     publish();
@@ -239,6 +306,7 @@ void MediaPlayer::publish()
     np.player = m_preferred.name;
     np.canOpen = m_preferred.installed();
     np.opening = m_opening;
+    np.playerCount = m_players.size();
     const auto it = m_players.constFind(m_current);
     if (it != m_players.constEnd()) {
         const QVariantMap meta = it->props.value(QStringLiteral("Metadata")).toMap();
@@ -337,10 +405,15 @@ void MediaPlayer::loadArt(const QString &url, const QString &title)
 
 void MediaPlayer::call(const QString &method)
 {
-    if (m_current.isEmpty())
+    call(m_current, method);
+}
+
+void MediaPlayer::call(const QString &service, const QString &method)
+{
+    if (service.isEmpty())
         return;
     auto *w = new QDBusPendingCallWatcher(
-        m_bus.asyncCall(QDBusMessage::createMethodCall(m_current, kPath, kPlayerIf, method), 5000), this);
+        m_bus.asyncCall(QDBusMessage::createMethodCall(service, kPath, kPlayerIf, method), 5000), this);
     connect(w, &QDBusPendingCallWatcher::finished, this, [this, method](QDBusPendingCallWatcher *w) {
         w->deleteLater();
         if (w->isError())
@@ -350,6 +423,7 @@ void MediaPlayer::call(const QString &method)
 
 void MediaPlayer::playPause()
 {
+    m_pausedServices.clear();
     if (m_current.isEmpty())
         open();
     else
@@ -358,14 +432,29 @@ void MediaPlayer::playPause()
 
 bool MediaPlayer::pause()
 {
-    if (m_current.isEmpty() || !m_shown.playing)
-        return false;
-    call(QStringLiteral("Pause"));
-    return true;
+    m_pausedServices.clear();
+    for (auto it = m_players.constBegin(); it != m_players.constEnd(); ++it) {
+        if (it.value().props.value(QStringLiteral("PlaybackStatus")).toString() != QLatin1String("Playing"))
+            continue;
+        call(it.key(), QStringLiteral("Pause"));
+        m_pausedServices.append(it.key());
+    }
+    return !m_pausedServices.isEmpty();
 }
 
 void MediaPlayer::play()
 {
+    if (!m_pausedServices.isEmpty()) {
+        const QStringList toResume = m_pausedServices;
+        m_pausedServices.clear();
+        for (const QString &service : toResume) {
+            const auto it = m_players.constFind(service);
+            if (it != m_players.constEnd()
+                && it.value().props.value(QStringLiteral("PlaybackStatus")).toString() != QLatin1String("Playing"))
+                call(service, QStringLiteral("Play"));
+        }
+        return;
+    }
     if (!m_shown.playing)
         call(QStringLiteral("Play"));
 }

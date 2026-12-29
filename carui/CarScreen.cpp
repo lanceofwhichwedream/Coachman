@@ -58,7 +58,7 @@ bool NowPlaying::operator==(const NowPlaying &o) const
 {
     return available == o.available && playing == o.playing && canNext == o.canNext && canPrevious == o.canPrevious
            && canOpen == o.canOpen && opening == o.opening && player == o.player && title == o.title && artist == o.artist && album == o.album
-           && lengthMs == o.lengthMs && positionMs == o.positionMs;
+           && lengthMs == o.lengthMs && positionMs == o.positionMs && playerCount == o.playerCount;
 }
 
 CarScreen::CarScreen(QObject *parent) : QObject(parent), m_frame(new QTimer(this))
@@ -352,6 +352,12 @@ void CarScreen::layout()
         m_hits.append({Previous, QRectF(x, y, gap, h), on && m_np.canPrevious});
         m_hits.append({PlayPause, QRectF(x + gap, y, gap, h), play});
         m_hits.append({Next, QRectF(x + 2 * gap, y, gap, h), on && m_np.canNext});
+        if (on && m_np.playerCount > 1) {
+            const qreal px = a.left() + u(336);
+            const qreal pw = a.right() - u(24) - px;
+            const qreal py = a.center().y() - u(m_menuAtBottom ? 192 : 180);
+            m_hits.append({SwitchPlayer, QRectF(px - u(10), py - u(8), pw + u(10), u(44)), true});
+        }
     }
 }
 
@@ -617,6 +623,7 @@ void CarScreen::activate(Button b)
     case Previous: emit previous(); break;
     case PlayPause: emit playPause(); break;
     case Next: emit next(); break;
+    case SwitchPlayer: emit switchPlayer(); break;
     case None: break;
     default:
         if (b >= Key0) {
@@ -867,8 +874,15 @@ void CarScreen::paintMusic(QPainter &p)
     const qreal w = a.right() - u(24) - x;
     qreal y = a.center().y() - u(m_menuAtBottom ? 192 : 180);
     const bool on = m_np.available;
-    if (on && !m_np.title.isEmpty())
+    if (on && m_np.playerCount > 1) {
+        const QRectF pill = buttonRect(SwitchPlayer);
+        p.setPen(Qt::NoPen);
+        p.setBrush(m_pressInside && m_pressed == SwitchPlayer ? kPressed : kPanel);
+        p.drawRoundedRect(pill, u(10), u(10));
+        paintText(p, pill.adjusted(u(12), 0, -u(12), 0), m_np.player + QStringLiteral("  ⇄"), 20, kBrass);
+    } else if (on && !m_np.title.isEmpty()) {
         paintText(p, QRectF(x, y, w, u(28)), m_np.player, 20, kBrass);
+    }
     QString title = headline();
     QFont f = p.font();
     f.setPixelSize(qMax(1, qRound(u(34))));

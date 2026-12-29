@@ -123,10 +123,11 @@ static void press(CarScreen &s, CarScreen::Button b, qreal scale = 1, QPointF of
 static void testScreen(const QDir &out, const QImage &art)
 {
     CarScreen s;
-    int plays = 0, nexts = 0, previouses = 0;
+    int plays = 0, nexts = 0, previouses = 0, switches = 0;
     QObject::connect(&s, &CarScreen::playPause, [&] { ++plays; });
     QObject::connect(&s, &CarScreen::next, [&] { ++nexts; });
     QObject::connect(&s, &CarScreen::previous, [&] { ++previouses; });
+    QObject::connect(&s, &CarScreen::switchPlayer, [&] { ++switches; });
 
     const QSize sizes[] = {QSize(800, 480), QSize(1280, 720), QSize(1920, 1080)};
     s.setDisplay(sizes[0], QSize(0, 0), sizes[0]);
@@ -227,6 +228,17 @@ static void testScreen(const QDir &out, const QImage &art)
     press(s, CarScreen::PlayPause); // once is enough
     CHECK(plays == playsBefore + 1);
     plays = playsBefore;
+    s.setNowPlaying(np);
+
+    // SwitchPlayer pill appears on Music page only when more than one player runs
+    s.setPage(CarScreen::Page::Music);
+    CHECK(s.buttonRect(CarScreen::SwitchPlayer).isEmpty());
+    NowPlaying multi = np;
+    multi.playerCount = 2;
+    s.setNowPlaying(multi);
+    CHECK(!s.buttonRect(CarScreen::SwitchPlayer).isEmpty());
+    press(s, CarScreen::SwitchPlayer);
+    CHECK(switches == 1);
     s.setNowPlaying(np);
 
     CHECK(s.key(87, true) && s.key(87, false) && nexts == 4);
@@ -343,6 +355,15 @@ static void testAndroid(const QImage &art, const QDir &out)
     CHECK(bridge.registerService("org.mpris.MediaPlayer2.AppSupport.org.videolan.vlc"));
     waitFor([] { return false; }, 200);
     CHECK(media.nowPlaying().player == "SimpMusic");
+    CHECK(media.nowPlaying().playerCount == 2);
+    CHECK(media.activePlayers().size() == 2);
+    media.nextPlayer();
+    CHECK(media.nowPlaying().player == "org.videolan.vlc");
+    media.nextPlayer();
+    CHECK(media.nowPlaying().player == "SimpMusic");
+    media.setPreferredPackage(QString());
+    CHECK(media.preferredPackage().isEmpty());
+    media.setPreferredPackage(QStringLiteral("com.maxrave.simpmusic"));
     media.next(); // announced on the shared connection
     CHECK(waitFor([&] { return media.nowPlaying().title == "Second song"; }));
     media.playPause();
