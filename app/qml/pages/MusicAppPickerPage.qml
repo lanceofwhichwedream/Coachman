@@ -37,7 +37,7 @@ Page {
                 model: page.installedApps
                 delegate: TextSwitch {
                     text: modelData.name
-                    description: modelData.package
+                    description: modelData.package.indexOf("desktop:") === 0 ? "Sailfish OS app" : modelData.package
                     checked: coachman.carMusicApps.indexOf(modelData.package) >= 0
                     automaticCheck: false
                     onClicked: coachman.toggleCarMusicApp(modelData.package)
@@ -51,7 +51,7 @@ Page {
                 color: Theme.secondaryColor
                 font.pixelSize: Theme.fontSizeSmall
                 visible: page.installedApps.length === 0
-                text: "No Android apps found. Any running Sailfish or Android MPRIS player will still appear in the car."
+                text: "No apps found. Any running Sailfish or Android MPRIS player will still appear in the car."
             }
 
             SectionHeader { text: "Default app when pressing Play" }

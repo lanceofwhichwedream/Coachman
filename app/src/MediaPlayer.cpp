@@ -152,8 +152,24 @@ void MediaPlayer::activateChoice(const QString &id)
     };
     if (id.startsWith(QLatin1String("pkg:"))) {
         const QString pkg = id.mid(4);
-        const QString service = kPrefix + kAndroid + pkg;
-        if (m_players.contains(service)) {
+        QString service;
+        if (pkg.startsWith(QLatin1String("desktop:"))) {
+            const QString base = pkg.mid(8);
+            const AndroidApp app = AndroidApp::find(pkg, m_launcherDirs);
+            for (auto it = m_players.constBegin(); it != m_players.constEnd(); ++it) {
+                if (it.key().startsWith(kPrefix + kAndroid))
+                    continue;
+                const QString suffix = it.key().mid(kPrefix.size());
+                if ((!app.name.isEmpty() && it.value().identity.compare(app.name, Qt::CaseInsensitive) == 0)
+                    || suffix.compare(base, Qt::CaseInsensitive) == 0) {
+                    service = it.key();
+                    break;
+                }
+            }
+        } else {
+            service = kPrefix + kAndroid + pkg;
+        }
+        if (!service.isEmpty() && m_players.contains(service)) {
             m_opening = false;
             m_openingPackage.clear();
             if (service != m_current) {
@@ -169,7 +185,7 @@ void MediaPlayer::activateChoice(const QString &id)
             return;
         }
         pauseOthers(QString());
-        m_selected = service;
+        m_selected = pkg.startsWith(QLatin1String("desktop:")) ? QString() : service;
         openPackage(pkg);
         return;
     }
@@ -227,6 +243,9 @@ void MediaPlayer::add(const QString &service, const QString &owner)
         p.identity = app.name.isEmpty() ? p.identity.mid(kAndroid.size()) : app.name;
     }
     m_players.insert(service, p);
+    if (m_opening && m_openingPackage.startsWith(QLatin1String("desktop:"))
+        && !service.startsWith(kPrefix + kAndroid))
+        m_selected = service;
     emit playersChanged();
     if (service.startsWith(kPrefix + kAndroid)) { // named by its launcher, as on the phone
         fetch(service);
@@ -375,6 +394,8 @@ void MediaPlayer::publish()
         return cmp != 0 ? cmp < 0 : a < b;
     });
     QStringList seenPackages;
+    QStringList seenNativeNames;
+    QStringList seenNativeServices;
     for (const QString &service : services) {
         const Player &p = m_players[service];
         MusicChoice c;
@@ -385,8 +406,12 @@ void MediaPlayer::publish()
         c.playing = p.props.value(QStringLiteral("PlaybackStatus")).toString() == QLatin1String("Playing");
         np.choices.append(c);
         const QString androidPrefix = kPrefix + kAndroid;
-        if (service.startsWith(androidPrefix))
+        if (service.startsWith(androidPrefix)) {
             seenPackages.append(service.mid(androidPrefix.size()));
+        } else {
+            seenNativeNames.append(p.identity.toLower());
+            seenNativeServices.append(service.mid(kPrefix.size()).toLower());
+        }
     }
     for (const QString &pkg : m_musicApps) {
         if (pkg.isEmpty() || seenPackages.contains(pkg))
@@ -394,6 +419,11 @@ void MediaPlayer::publish()
         const AndroidApp app = AndroidApp::find(pkg, m_launcherDirs);
         if (!app.installed())
             continue;
+        if (pkg.startsWith(QLatin1String("desktop:"))) {
+            const QString base = pkg.mid(8).toLower();
+            if (seenNativeServices.contains(base) || seenNativeNames.contains(app.name.toLower()))
+                continue;
+        }
         seenPackages.append(pkg);
         MusicChoice c;
         c.id = QStringLiteral("pkg:") + pkg;
@@ -598,7 +628,12 @@ void MediaPlayer::openPackage(const QString &package)
 
 void MediaPlayer::playIfOpened()
 {
-    if (!m_opening || m_current != kPrefix + kAndroid + m_openingPackage)
+    if (!m_opening || m_current.isEmpty())
+        return;
+    const bool matched = m_openingPackage.startsWith(QLatin1String("desktop:"))
+                             ? (!m_current.startsWith(kPrefix + kAndroid) && m_current == m_selected)
+                             : (m_current == kPrefix + kAndroid + m_openingPackage);
+    if (!matched)
         return;
     m_opening = false;
     m_openingPackage.clear();
