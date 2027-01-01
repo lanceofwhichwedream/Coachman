@@ -23,6 +23,8 @@ public:
     void setEnabled(bool enabled, bool switchMode);
     // After this session, leave the car alone until it is unplugged or resume().
     void hold() { sendCommand(QStringLiteral("hold")); }
+    // The session failed: the helper stops starting over if that keeps happening.
+    void sessionFailed() { sendCommand(QStringLiteral("failed")); }
     void resume() { sendCommand(QStringLiteral("resume")); }
     void probe();
     // Asks the root helper to join a ConnMan Wi-Fi service, or with an empty path

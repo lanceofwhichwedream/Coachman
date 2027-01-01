@@ -121,13 +121,15 @@ void FakeHeadUnit::handle(Message &&m)
             ChannelInfo video;
             video.id = kVideoChannel;
             video.kind = ChannelInfo::Kind::AvOutput;
-            video.streamType = kStreamVideo;
+            video.streamType = m_opt.videoCodec;
             VideoConfig vc;
             vc.resolution = m_opt.resolution;
             vc.fps = kFps30;
             vc.dpi = 140;
             video.videoConfigs.push_back(vc);
-            sd.channels = {input, sensor, video};
+            sd.channels = {input, sensor};
+            if (m_opt.offersVideo)
+                sd.channels.push_back(video);
             if (m_opt.offersAudio) {
                 ChannelInfo speech; // cars have more than one; the phone must find the right one
                 speech.id = kSpeechChannel;

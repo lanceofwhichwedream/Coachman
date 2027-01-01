@@ -90,6 +90,8 @@ car ──USB──> coachman-usbd (root helper) ──/run/coachman/usbd.data�
   phone), Coachman reconnects the other way, up to three times. The log says how many
   bytes went each way.
 
+* If three sessions in a row fail, Coachman stops starting over, as after **Stop**, and the
+  log says why each one failed.
 * **Stop** ends the session and then looks like a plain phone to the car, so that it does not
   start over. Unplug the phone or tap **Connect again** to go back.
 

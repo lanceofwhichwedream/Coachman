@@ -34,6 +34,8 @@ public:
         bool refusesMicrophone = false; // the request, not the channel
         bool answersMicrophoneSetup = true;
         bool answersFocus = true;    // give the phone the sound whenever it asks
+        int videoCodec = kStreamVideo; // 0: leave it out
+        bool offersVideo = true;
     };
 
     struct Stats

@@ -271,9 +271,12 @@ void PhoneSession::handleControl(const Message &m)
 
         const ChannelInfo *video = m_discovery.videoChannel();
         if (!video) {
+            for (const ChannelInfo &c : m_discovery.channels)
+                log(c.describe());
             fail("the head unit offered no video channel");
             return;
         }
+        log(video->describe());
         m_videoChannel = int(video->id);
         if (!video->videoConfigs.empty())
             m_videoConfig = video->videoConfigs.front();

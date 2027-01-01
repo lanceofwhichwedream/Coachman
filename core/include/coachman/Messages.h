@@ -15,6 +15,9 @@ namespace coachman {
 // AVStreamType / VideoResolution / VideoFPS enums
 constexpr int kStreamAudio = 1;
 constexpr int kStreamVideo = 3;
+// DisplayType: cars may have a second screen behind the steering wheel
+constexpr int kDisplayMain = 0;
+constexpr int kDisplayCluster = 1;
 // AudioType: what a sound channel is for
 constexpr int kAudioSpeech = 1;
 constexpr int kAudioMedia = 3;
@@ -52,13 +55,19 @@ struct ChannelInfo
     Kind kind = Kind::Unknown;
     int streamType = 0;                    // AvOutput
     int audioType = 0;                     // AvOutput (audio)
+    int displayType = kDisplayMain;        // AvOutput (video)
     std::vector<AudioConfig> audioConfigs; // AvOutput (audio)
     std::vector<VideoConfig> videoConfigs; // AvOutput (video)
     uint32_t touchWidth = 0;               // Input
     uint32_t touchHeight = 0;
     std::vector<uint32_t> keycodes;        // Input
 
-    bool isVideo() const { return kind == Kind::AvOutput && streamType == kStreamVideo; }
+    // Some cars leave out the codec of their screen and only list its picture formats.
+    bool isVideo() const
+    {
+        return kind == Kind::AvOutput && (streamType == kStreamVideo || !videoConfigs.empty());
+    }
+    std::string describe() const; // for the log
 };
 
 struct ServiceDiscovery
@@ -72,7 +81,7 @@ struct ServiceDiscovery
     std::string swVersion;
     bool leftHandDrive = true;
 
-    const ChannelInfo *videoChannel() const;
+    const ChannelInfo *videoChannel() const; // the main screen's
     const ChannelInfo *inputChannel() const;
     const ChannelInfo *audioChannel(int type) const; // uncompressed
     const ChannelInfo *microphoneChannel() const;    // uncompressed; its audioConfigs may be empty
