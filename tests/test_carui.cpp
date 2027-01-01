@@ -124,9 +124,11 @@ static void testScreen(const QDir &out, const QImage &art)
 {
     CarScreen s;
     int plays = 0, nexts = 0, previouses = 0;
+    QString selectedMusic;
     QObject::connect(&s, &CarScreen::playPause, [&] { ++plays; });
     QObject::connect(&s, &CarScreen::next, [&] { ++nexts; });
     QObject::connect(&s, &CarScreen::previous, [&] { ++previouses; });
+    QObject::connect(&s, &CarScreen::selectMusic, [&](const QString &id) { selectedMusic = id; });
 
     const QSize sizes[] = {QSize(800, 480), QSize(1280, 720), QSize(1920, 1080)};
     s.setDisplay(sizes[0], QSize(0, 0), sizes[0]);
@@ -198,6 +200,37 @@ static void testScreen(const QDir &out, const QImage &art)
     press(s, CarScreen::PlayPause); // once is enough
     CHECK(plays == playsBefore + 1);
     plays = playsBefore;
+    s.setNowPlaying(np);
+
+    // SwitchPlayer pill appears on Music page whenever choices exist (even with 0 or 1 running player)
+    s.setPage(CarScreen::Page::Music);
+    CHECK(s.buttonRect(CarScreen::SwitchPlayer).isEmpty());
+    NowPlaying withChoices = np;
+    withChoices.playerCount = 1;
+    withChoices.choices = {
+        {QStringLiteral("org.mpris.MediaPlayer2.AppSupport.com.maxrave.simpmusic"), QStringLiteral("SimpMusic"), true, true, true},
+        {QStringLiteral("pkg:com.spotify.music"), QStringLiteral("Spotify"), false, false, false},
+    };
+    s.setNowPlaying(withChoices);
+    CHECK(!s.buttonRect(CarScreen::SwitchPlayer).isEmpty());
+    press(s, CarScreen::SwitchPlayer);
+    CHECK(s.page() == CarScreen::Page::MusicApps);
+    CHECK(picture(s, sizes[0]).save(out.filePath("music-apps.png")));
+    press(s, CarScreen::Button(CarScreen::Player0 + 1));
+    CHECK(s.page() == CarScreen::Page::Music);
+    CHECK(selectedMusic == QStringLiteral("pkg:com.spotify.music"));
+    // Also works when zero players are running
+    NowPlaying idleChoices = off;
+    idleChoices.opening = false;
+    idleChoices.choices = {
+        {QStringLiteral("pkg:com.maxrave.simpmusic"), QStringLiteral("SimpMusic"), false, false, false},
+    };
+    s.setNowPlaying(idleChoices);
+    CHECK(!s.buttonRect(CarScreen::SwitchPlayer).isEmpty());
+    press(s, CarScreen::SwitchPlayer);
+    CHECK(s.page() == CarScreen::Page::MusicApps);
+    press(s, CarScreen::Back);
+    CHECK(s.page() == CarScreen::Page::Music);
     s.setNowPlaying(np);
 
     CHECK(s.key(87, true) && s.key(87, false) && nexts == 3);
@@ -290,16 +323,43 @@ static void testAndroid(const QImage &art, const QDir &out)
 
     QDBusConnection bridge = QDBusConnection::connectToBus(QDBusConnection::SessionBus, "bridge");
     QObject object;
+    new FakeRoot(&object);
     auto *player = new FakePlayer(&object, bridge);
     player->art = QUrl::fromLocalFile(artFile).toString();
     CHECK(bridge.registerObject("/org/mpris/MediaPlayer2", &object, QDBusConnection::ExportAdaptors));
 
+    QFile desktop2(dir + "/apkd_launcher_com_spotify_music.desktop");
+    const QString mark2 = dir + "/opened-spotify";
+    CHECK(desktop2.open(QIODevice::WriteOnly));
+    desktop2.write(QByteArray("[Desktop Entry]\nName=Spotify\nX-apkd-packageName=com.spotify.music\nExec=touch ") + mark2.toUtf8() + "\n");
+    desktop2.close();
+
+    QFile desktop3(dir + "/harbour-playback.desktop");
+    const QString mark3 = dir + "/opened-playback";
+    CHECK(desktop3.open(QIODevice::WriteOnly));
+    desktop3.write(QByteArray("[Desktop Entry]\nType=Application\nName=Playback\nExec=touch ") + mark3.toUtf8() + "\n");
+    desktop3.close();
+
+    QFile hiddenDesktop(dir + "/hidden.desktop");
+    CHECK(hiddenDesktop.open(QIODevice::WriteOnly));
+    hiddenDesktop.write("[Desktop Entry]\nType=Application\nName=Hidden\nNoDisplay=true\nExec=true\n");
+    hiddenDesktop.close();
+
+    const QVector<AndroidApp> allApps = AndroidApp::listAll({dir});
+    CHECK(allApps.size() == 3); // Playback, SimpMusic, Spotify (NoDisplay skipped)
+    CHECK(allApps[0].package == QStringLiteral("desktop:harbour-playback") && allApps[0].name == QStringLiteral("Playback"));
+
     QNetworkAccessManager net;
     MediaPlayer media(QDBusConnection::sessionBus(), &net, "com.maxrave.simpmusic");
     media.setLauncherDirs({dir});
+    media.setMusicApps({QStringLiteral("com.maxrave.simpmusic"), QStringLiteral("com.spotify.music"), QStringLiteral("desktop:harbour-playback")});
     QImage got;
     QObject::connect(&media, &MediaPlayer::artChanged, [&](const QImage &i) { got = i; });
     CHECK(!media.nowPlaying().available && media.nowPlaying().canOpen && media.nowPlaying().player == "SimpMusic");
+    CHECK(media.nowPlaying().choices.size() == 3);
+    CHECK(media.nowPlaying().choices[0].id == QStringLiteral("pkg:com.maxrave.simpmusic") && !media.nowPlaying().choices[0].running);
+    CHECK(media.nowPlaying().choices[1].id == QStringLiteral("pkg:com.spotify.music") && !media.nowPlaying().choices[1].running);
+    CHECK(media.nowPlaying().choices[2].id == QStringLiteral("pkg:desktop:harbour-playback") && !media.nowPlaying().choices[2].running);
 
     media.playPause();
     CHECK(media.nowPlaying().opening);
@@ -313,6 +373,28 @@ static void testAndroid(const QImage &art, const QDir &out)
 
     CHECK(bridge.registerService("org.mpris.MediaPlayer2.AppSupport.org.videolan.vlc"));
     waitFor([] { return false; }, 200);
+    CHECK(media.nowPlaying().player == "SimpMusic");
+    CHECK(media.nowPlaying().playerCount == 2);
+    CHECK(media.activePlayers().size() == 2);
+    media.nextPlayer();
+    CHECK(media.nowPlaying().player == "org.videolan.vlc");
+    media.nextPlayer();
+    CHECK(media.nowPlaying().player == "SimpMusic");
+    media.setPreferredPackage(QString());
+    CHECK(media.preferredPackage().isEmpty());
+    media.setPreferredPackage(QStringLiteral("com.maxrave.simpmusic"));
+    // Launch a non-running configured app from the car screen switcher
+    media.activateChoice(QStringLiteral("pkg:com.spotify.music"));
+    CHECK(media.nowPlaying().opening);
+    CHECK(waitFor([&] { return QFile::exists(mark2); }));
+    CHECK(bridge.registerService("org.mpris.MediaPlayer2.AppSupport.com.spotify.music"));
+    CHECK(waitFor([&] { return media.nowPlaying().player == "Spotify" && !media.nowPlaying().opening; }));
+    media.activateChoice(QStringLiteral("pkg:desktop:harbour-playback"));
+    CHECK(media.nowPlaying().opening);
+    CHECK(waitFor([&] { return QFile::exists(mark3); }));
+    CHECK(bridge.registerService("org.mpris.MediaPlayer2.playback"));
+    CHECK(waitFor([&] { return !media.nowPlaying().opening && media.nowPlaying().player == "Balladeer"; }));
+    media.activateChoice(QStringLiteral("org.mpris.MediaPlayer2.AppSupport.com.maxrave.simpmusic"));
     CHECK(media.nowPlaying().player == "SimpMusic");
     media.next(); // announced on the shared connection
     CHECK(waitFor([&] { return media.nowPlaying().title == "Second song"; }));

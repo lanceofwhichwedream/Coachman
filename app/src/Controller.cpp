@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "Controller.h"
 
+#include "AndroidApp.h"
 #include "BluetoothLink.h"
 #include "CarScreen.h"
 #include "CarSound.h"
@@ -76,7 +77,7 @@ Controller::Controller(QObject *parent)
       m_usb(new UsbLink(this)),
       m_net(new QNetworkAccessManager(this)),
       m_screen(new CarScreen(this)),
-      m_media(new MediaPlayer(QDBusConnection::sessionBus(), m_net, QStringLiteral("com.maxrave.simpmusic"), this)),
+      m_media(new MediaPlayer(QDBusConnection::sessionBus(), m_net, musicApp(), this)),
       m_navigator(new Navigator(QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + QStringLiteral("/tiles"),
                                 m_net, &m_settings, this)),
       m_sound(new CarSound(this)),
@@ -152,10 +153,18 @@ Controller::Controller(QObject *parent)
     });
     connect(m_screen, &CarScreen::next, m_media, &MediaPlayer::next);
     connect(m_screen, &CarScreen::previous, m_media, &MediaPlayer::previous);
+    connect(m_screen, &CarScreen::switchPlayer, m_media, &MediaPlayer::nextPlayer);
+    connect(m_screen, &CarScreen::selectMusic, this, [this](const QString &id) {
+        if (m_streamer)
+            m_streamer->onPlayPressed();
+        m_media->activateChoice(id);
+    });
+    m_media->setMusicApps(carMusicApps());
     connect(m_sound, &CarSound::logLine, this, &Controller::log);
     connect(m_sound, &CarSound::pcm, this, &Controller::onSamples);
     connect(m_media, &MediaPlayer::changed, m_screen, &CarScreen::setNowPlaying);
     connect(m_media, &MediaPlayer::artChanged, m_screen, &CarScreen::setArt);
+    connect(m_media, &MediaPlayer::playersChanged, this, &Controller::musicPlayersChanged);
     connect(m_media, &MediaPlayer::logLine, this, &Controller::log);
     m_screen->setNowPlaying(m_media->nowPlaying());
     m_screen->setNavigator(m_navigator);
@@ -1425,6 +1434,74 @@ void Controller::setUsbSwitchMode(bool on)
     emit settingsChanged();
     if (wiredEnabled())
         m_usb->setEnabled(true, on); // re-applies with the new mode
+}
+
+QString Controller::musicApp() const
+{
+    return m_settings.value(QStringLiteral("preferredMusicApp"), QStringLiteral("com.maxrave.simpmusic")).toString();
+}
+
+void Controller::setMusicApp(const QString &package)
+{
+    if (package == musicApp())
+        return;
+    m_settings.setValue(QStringLiteral("preferredMusicApp"), package);
+    m_media->setPreferredPackage(package);
+    m_media->setMusicApps(carMusicApps());
+    emit settingsChanged();
+}
+
+QString Controller::musicAppName() const
+{
+    const QString pkg = musicApp();
+    if (pkg.isEmpty())
+        return QStringLiteral("Any active player");
+    const AndroidApp app = AndroidApp::find(pkg);
+    return app.name.isEmpty() ? pkg : app.name;
+}
+
+QStringList Controller::carMusicApps() const
+{
+    if (m_settings.contains(QStringLiteral("carMusicApps")))
+        return m_settings.value(QStringLiteral("carMusicApps")).toStringList();
+    const QString def = musicApp();
+    return def.isEmpty() ? QStringList() : QStringList{def};
+}
+
+void Controller::toggleCarMusicApp(const QString &package)
+{
+    if (package.isEmpty())
+        return;
+    QStringList apps = carMusicApps();
+    if (apps.contains(package))
+        apps.removeAll(package);
+    else
+        apps.append(package);
+    m_settings.setValue(QStringLiteral("carMusicApps"), apps);
+    m_media->setMusicApps(apps);
+    emit settingsChanged();
+}
+
+QVariantList Controller::activeMusicPlayers() const
+{
+    return m_media->activePlayers();
+}
+
+QVariantList Controller::installedMusicApps() const
+{
+    QVariantList out;
+    for (const AndroidApp &app : AndroidApp::listAll()) {
+        QVariantMap item;
+        item.insert(QStringLiteral("package"), app.package);
+        item.insert(QStringLiteral("name"), app.name.isEmpty() ? app.package : app.name);
+        out.append(item);
+    }
+    return out;
+}
+
+void Controller::selectMusicPlayer(const QString &service)
+{
+    m_media->selectService(service);
 }
 
 QString Controller::wiredState() const
