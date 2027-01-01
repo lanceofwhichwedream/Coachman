@@ -696,6 +696,12 @@ TEST(main_screen_is_found_without_a_codec_and_not_mistaken_for_the_cluster)
     CHECK(back.channels.size() == 3);
     CHECK(back.videoChannel() && back.videoChannel()->id == 3);
     CHECK(back.audioChannel(kAudioMedia) && back.audioChannel(kAudioMedia)->id == 4);
+
+    ChannelInfo h264 = main; // one that names the codec we send comes first
+    h264.id = 9;
+    h264.streamType = kStreamVideo;
+    sd.channels.push_back(h264);
+    CHECK(sd.videoChannel() && sd.videoChannel()->id == 9);
 }
 
 TEST(car_that_names_no_video_codec_gets_a_picture)

@@ -47,10 +47,16 @@ std::string ChannelInfo::describe() const
 
 const ChannelInfo *ServiceDiscovery::videoChannel() const
 {
-    for (const auto &c : channels)
-        if (c.isVideo() && c.displayType == kDisplayMain)
+    const ChannelInfo *unnamed = nullptr; // no codec given, or one we do not send
+    for (const auto &c : channels) {
+        if (!c.isVideo() || c.displayType != kDisplayMain)
+            continue;
+        if (c.streamType == kStreamVideo)
             return &c;
-    return nullptr;
+        if (!unnamed)
+            unnamed = &c;
+    }
+    return unnamed;
 }
 
 const ChannelInfo *ServiceDiscovery::microphoneChannel() const
