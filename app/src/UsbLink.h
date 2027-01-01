@@ -23,7 +23,8 @@ public:
     void setEnabled(bool enabled, bool switchMode);
     // After this session, leave the car alone until it is unplugged or resume().
     void hold() { sendCommand(QStringLiteral("hold")); }
-    // The session failed: the helper stops starting over if that keeps happening.
+    // The helper stops starting over if sessions keep failing and none works.
+    void sessionWorked() { sendCommand(QStringLiteral("worked")); }
     void sessionFailed() { sendCommand(QStringLiteral("failed")); }
     void resume() { sendCommand(QStringLiteral("resume")); }
     void probe();

@@ -1499,12 +1499,12 @@ TEST(link_watch_stops_after_repeated_failures)
     };
     CHECK(!fail());
     CHECK(!fail());
-    w.sessionEnded(false); // a link the car said nothing on proves nothing
+    w.sessionEnded(true); // a link that only ended proves nothing
     CHECK(fail());
 
     CHECK(!fail()); // "Connect again" has all its tries
     CHECK(!fail());
-    w.sessionEnded(true); // one that went well
+    w.sessionWorked();
     CHECK(!fail());
     CHECK(!fail());
 

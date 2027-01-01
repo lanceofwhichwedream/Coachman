@@ -46,24 +46,22 @@ public:
 
     void linkLost() { m_silentSince = -1; }
 
-    // The session on this link failed. True once too many in a row did: leave the car alone.
+    // A session failed. True once too many did without one that worked: leave the car alone.
     bool sessionFailed()
     {
-        m_failed = true;
         if (++m_failures < kMaxFailures)
             return false;
         m_failures = 0;
         return true;
     }
 
+    void sessionWorked() { m_failures = 0; }
+
     // The app ended the link while the car was still there.
     void sessionEnded(bool heardCar)
     {
         if (heardCar)
             m_accessory = !m_phoneFirst;
-        if (heardCar && !m_failed)
-            m_failures = 0;
-        m_failed = false;
         linkLost();
     }
 
@@ -82,7 +80,6 @@ public:
                 m_retries = 0;
                 m_gaveUp = false;
                 m_failures = 0;
-                m_failed = false;
                 m_accessory = !m_phoneFirst;
                 linkLost();
                 return Action::Unplugged;
@@ -120,7 +117,6 @@ private:
     bool m_accessory = true;
     bool m_wasAttached = false;
     bool m_gaveUp = false;
-    bool m_failed = false;
     int m_retries = 0;
     int m_failures = 0; // sessions in a row
     int64_t m_silentSince = -1;

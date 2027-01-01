@@ -694,6 +694,8 @@ void Daemon::handleControl(const std::string &line)
         m_hold = true;
         if (!m_relay)
             hold();
+    } else if (line == "worked") {
+        m_watch.sessionWorked();
     } else if (line == "failed") {
         // As with hold, the app closes its end next.
         if (m_watch.sessionFailed()) {
