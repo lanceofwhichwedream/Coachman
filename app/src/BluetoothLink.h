@@ -9,6 +9,7 @@
 
 #include <QByteArray>
 #include <QDBusAbstractAdaptor>
+#include <QDBusContext>
 #include <QDBusObjectPath>
 #include <QDBusUnixFileDescriptor>
 #include <QObject>
@@ -17,7 +18,7 @@
 
 class QSocketNotifier;
 
-class BluetoothLink : public QObject
+class BluetoothLink : public QObject, protected QDBusContext
 {
     Q_OBJECT
 public:
@@ -25,7 +26,8 @@ public:
     ~BluetoothLink();
 
     bool registerProfile(QString *error);
-    QVariantList pairedDevices() const; // [{path, name, address}]
+    QVariantList pairedDevices() const; // [{path, name, address, connected}]
+    bool isDeviceConnected(const QString &devicePath) const;
     void connectTo(const QString &devicePath);
     void write(const QByteArray &data);
     void close();
@@ -40,10 +42,12 @@ signals:
     void connected(const QString &deviceName);
     void dataReceived(const QByteArray &data);
     void disconnected();
+    void deviceConnectionChanged(const QString &devicePath, bool connected);
     void error(const QString &message);
 
 private slots:
     void onReadable();
+    void onDevicePropertiesChanged(const QString &interface, const QVariantMap &changed, const QStringList &invalidated);
 
 private:
     QString deviceName(const QString &path) const;
