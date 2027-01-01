@@ -343,6 +343,17 @@ TEST(frames_split_and_reassemble)
     }
 }
 
+TEST(frames_reject_oversized_fragmented_message)
+{
+    // A First frame claiming a 4 GiB total size must be rejected instead of trying to reserve it.
+    Bytes wire = {3, FrameFlag::First, 0, 4, 0xff, 0xff, 0xff, 0xff, 1, 2, 3, 4};
+    FrameReader reader;
+    std::string err;
+    bool got = false;
+    CHECK(!reader.feed(wire.data(), wire.size(), nullptr, [&](Message &&) { got = true; }, err));
+    CHECK(!got && !err.empty());
+}
+
 TEST(tls_handshake_and_records)
 {
     TlsEngine server, client;

@@ -40,7 +40,7 @@ void ScreenPreview::refresh()
     m_dirty = true;
     QTimer::singleShot(15, this, [this] {
         m_dirty = false;
-        if (!m_active)
+        if (!m_active || !s_screen)
             return;
         s_screen->paint(&m_image);
         update();

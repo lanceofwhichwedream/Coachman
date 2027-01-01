@@ -56,6 +56,7 @@ private:
     QTimer *m_pollTimer;
     int m_scanAttempts = 0;
     int m_pollCount = 0;
+    int m_generation = 0;
     bool m_agentRegistered = false;
     bool m_active = false;
 };

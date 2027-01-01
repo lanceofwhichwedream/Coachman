@@ -128,7 +128,7 @@ void TileStore::findTiles()
     connect(reply, &QNetworkReply::finished, this, [this, reply] {
         reply->deleteLater();
         m_finding = false;
-        m_url = QJsonDocument::fromJson(reply->readAll()).object().value(QStringLiteral("tiles")).toArray().first().toString();
+        m_url = QJsonDocument::fromJson(reply->readAll()).object().value(QStringLiteral("tiles")).toArray().at(0).toString();
         if (m_url.isEmpty()) {
             m_findFailed = QDateTime::currentMSecsSinceEpoch();
             if (!m_complained)

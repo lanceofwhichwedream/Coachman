@@ -78,6 +78,15 @@ static void testTile(const QDir &data)
         VectorTile::decode(whole.left(cut), &u);
         VectorTile::decode(whole.mid(cut), &v);
     }
+    // Tag indices with the high bit set must not wrap to negative indices.
+    const uint8_t badTags[] = {0x80, 0x80, 0x80, 0x80, 0x08, 0x80, 0x80, 0x80, 0x80, 0x08};
+    coachman::PbWriter badFeature, badLayer, badTile;
+    badFeature.bytes(2, badTags, sizeof badTags).int64(3, 2);
+    badLayer.string(1, "transportation").message(2, badFeature).string(3, "class").string(4, "");
+    badTile.message(3, badLayer);
+    const QByteArray rawBad(reinterpret_cast<const char *>(badTile.data().data()), int(badTile.data().size()));
+    VectorTile badOut;
+    CHECK(VectorTile::decode(rawBad, &badOut));
 }
 
 static void testFollower(const Route &route)
@@ -113,6 +122,17 @@ static void testFollower(const Route &route)
     QString error;
     CHECK(Route::fromOsrm("{\"code\":\"NoRoute\",\"message\":\"Impossible\"}", &error).isEmpty() && error == "Impossible");
     CHECK(Route::fromOsrm("junk", &error).isEmpty() && !error.isEmpty());
+    // Steps with missing or empty intersections arrays must not crash, nor must queries on an empty Route.
+    const Route noIntersections = Route::fromOsrm(
+        "{\"routes\":[{\"geometry\":\"_p~iF~ps|U_ulLnnqC\",\"distance\":100,\"duration\":10,"
+        "\"legs\":[{\"summary\":\"Main\",\"steps\":["
+        "{\"distance\":50,\"duration\":5,\"name\":\"Main\",\"maneuver\":{\"type\":\"depart\"}},"
+        "{\"distance\":50,\"duration\":5,\"name\":\"Main\",\"intersections\":[],\"maneuver\":{\"type\":\"arrive\"}}"
+        "]}]}]}", &error);
+    CHECK(!noIntersections.isEmpty() && noIntersections.steps.size() == 2);
+    const Route empty;
+    double b = 42;
+    CHECK(empty.segmentAt(0) == 0 && empty.at(0, &b) == QPointF() && b == 0 && empty.shape(0, 100).isEmpty());
 }
 
 // A second route, a stop on the way, lanes and an exit, made out of the first.

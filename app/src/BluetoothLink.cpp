@@ -82,6 +82,7 @@ bool BluetoothLink::registerProfile(QString *error)
         << options;
     const QDBusMessage reply = bus().call(msg);
     if (reply.type() == QDBusMessage::ErrorMessage) {
+        bus().unregisterObject(kProfilePath);
         if (error)
             *error = reply.errorName() + QStringLiteral(": ") + reply.errorMessage();
         return false;
