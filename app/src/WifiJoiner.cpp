@@ -106,11 +106,12 @@ void WifiJoiner::join(const QString &ssid, const QString &passphrase)
 void WifiJoiner::scan()
 {
     ++m_scanAttempts;
+    const int gen = m_generation;
     QDBusMessage msg = QDBusMessage::createMethodCall(kConnman, kWifiTech, "net.connman.Technology", "Scan");
     auto *watcher = new QDBusPendingCallWatcher(bus().asyncCall(msg, 20000), this);
-    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *w) {
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, gen](QDBusPendingCallWatcher *w) {
         w->deleteLater();
-        if (m_active)
+        if (m_active && gen == m_generation)
             findAndConnect();
     });
 }
@@ -157,10 +158,13 @@ void WifiJoiner::findAndConnect()
     m_pollTimer->start();
     if (m_helper && m_helper(m_servicePath, m_passphrase))
         return; // onHelperResult() and poll() take it from here
+    const int gen = m_generation;
     QDBusMessage connectMsg = QDBusMessage::createMethodCall(kConnman, m_servicePath, "net.connman.Service", "Connect");
     auto *watcher = new QDBusPendingCallWatcher(bus().asyncCall(connectMsg, 60000), this);
-    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *w) {
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this, gen](QDBusPendingCallWatcher *w) {
         w->deleteLater();
+        if (gen != m_generation)
+            return;
         QDBusPendingReply<> r = *w;
         if (r.isError() && r.error().name() != QLatin1String("net.connman.Error.AlreadyConnected")
             && r.error().name() != QLatin1String("net.connman.Error.InProgress"))
@@ -211,6 +215,7 @@ void WifiJoiner::finish()
 
 void WifiJoiner::cancel()
 {
+    ++m_generation;
     m_active = false;
     m_pollTimer->stop();
     if (m_agentRegistered) {

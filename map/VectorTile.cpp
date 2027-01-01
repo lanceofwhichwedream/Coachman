@@ -35,7 +35,7 @@ struct Layer
     QVariant get(const Feature &f, const char *key) const
     {
         for (int i = 0; i + 1 < f.tags.size(); i += 2)
-            if (int(f.tags[i]) < keys.size() && int(f.tags[i + 1]) < values.size()
+            if (f.tags[i] < quint32(keys.size()) && f.tags[i + 1] < quint32(values.size())
                 && keys[int(f.tags[i])] == QLatin1String(key))
                 return values[int(f.tags[i + 1])];
         return QVariant();

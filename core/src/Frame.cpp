@@ -6,6 +6,10 @@
 
 namespace coachman {
 
+namespace {
+constexpr size_t kMaxMessagePayload = 16 * 1024 * 1024;
+}
+
 Message::Message(uint8_t ch, uint16_t msgId, bool ctrl, bool enc, const Bytes &body)
     : channel(ch), control(ctrl), encrypted(enc)
 {
@@ -145,13 +149,16 @@ bool FrameReader::feed(const uint8_t *data, size_t size, const CipherFn &decrypt
         }
 
         if (type == FrameFlag::First) {
+            if (totalSize > kMaxMessagePayload) {
+                error = "fragmented message too large on channel " + std::to_string(channel);
+                return false;
+            }
             Partial &part = m_partial[channel];
             part = Partial();
             part.message.channel = channel;
             part.message.control = control;
             part.message.encrypted = encrypted;
             part.expected = totalSize;
-            part.message.payload.reserve(totalSize);
             part.message.payload.swap(framePayload);
             continue;
         }
@@ -159,6 +166,11 @@ bool FrameReader::feed(const uint8_t *data, size_t size, const CipherFn &decrypt
         auto it = m_partial.find(channel);
         if (it == m_partial.end()) {
             error = "continuation frame without a first frame on channel " + std::to_string(channel);
+            return false;
+        }
+        if (it->second.message.payload.size() + framePayload.size() > kMaxMessagePayload) {
+            m_partial.erase(it);
+            error = "reassembled message too large on channel " + std::to_string(channel);
             return false;
         }
         append(it->second.message.payload, framePayload.data(), framePayload.size());

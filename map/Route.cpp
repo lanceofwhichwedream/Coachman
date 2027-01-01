@@ -171,7 +171,7 @@ static Route routeFromOsrm(const QJsonObject &route)
             if (type == QLatin1String("off ramp"))
                 s.exitName = o.value(QStringLiteral("exits")).toString().section(QLatin1Char(';'), 0, 0).trimmed();
             bool choice = false;
-            for (const QJsonValue &lane : o.value(QStringLiteral("intersections")).toArray().first().toObject()
+            for (const QJsonValue &lane : o.value(QStringLiteral("intersections")).toArray().at(0).toObject()
                                               .value(QStringLiteral("lanes")).toArray()) {
                 RouteStep::Lane x;
                 x.good = lane.toObject().value(QStringLiteral("valid")).toBool();
@@ -240,6 +240,8 @@ int Route::limitAt(double metres) const
 
 QByteArray Route::shape(double from, double to) const
 {
+    if (isEmpty())
+        return QByteArray();
     QByteArray out;
     qint64 last[2] = {0, 0};
     const auto add = [&](const QPointF &world) {
@@ -290,12 +292,19 @@ bool Route::addLimits(const QByteArray &json, double from, double to)
 
 int Route::segmentAt(double metres) const
 {
+    if (line.size() < 2)
+        return 0;
     const auto it = std::upper_bound(along.constBegin(), along.constEnd(), metres);
     return qBound(0, int(it - along.constBegin()) - 1, line.size() - 2);
 }
 
 QPointF Route::at(double metres, double *bearingDeg) const
 {
+    if (isEmpty()) {
+        if (bearingDeg)
+            *bearingDeg = 0;
+        return line.isEmpty() ? QPointF() : line.first();
+    }
     const int i = segmentAt(metres);
     const double len = along[i + 1] - along[i];
     const double t = len > 0 ? qBound(0.0, (metres - along[i]) / len, 1.0) : 0;
