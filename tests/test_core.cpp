@@ -681,6 +681,60 @@ TEST(service_discovery_round_trip)
     CHECK(back.carModel == "Trailblazer" && back.carYear == "2023");
 }
 
+TEST(main_screen_is_found_without_a_codec_and_not_mistaken_for_the_cluster)
+{
+    ChannelInfo cluster;
+    cluster.id = 7;
+    cluster.kind = ChannelInfo::Kind::AvOutput;
+    cluster.streamType = kStreamVideo;
+    cluster.displayType = kDisplayCluster;
+    cluster.videoConfigs = {VideoConfig()};
+    ChannelInfo sound;
+    sound.id = 4;
+    sound.kind = ChannelInfo::Kind::AvOutput;
+    sound.audioType = kAudioMedia;
+    sound.audioConfigs = {AudioConfig()};
+    ChannelInfo main;
+    main.id = 3;
+    main.kind = ChannelInfo::Kind::AvOutput;
+    main.videoConfigs = {VideoConfig()};
+    ServiceDiscovery sd;
+    sd.channels = {cluster, sound, main};
+
+    const Bytes wire = encodeServiceDiscovery(sd);
+    ServiceDiscovery back;
+    CHECK(parseServiceDiscovery(wire.data(), wire.size(), back));
+    CHECK(back.channels.size() == 3);
+    CHECK(back.videoChannel() && back.videoChannel()->id == 3);
+    CHECK(back.audioChannel(kAudioMedia) && back.audioChannel(kAudioMedia)->id == 4);
+
+    ChannelInfo h264 = main; // one that names the codec we send comes first
+    h264.id = 9;
+    h264.streamType = kStreamVideo;
+    sd.channels.push_back(h264);
+    CHECK(sd.videoChannel() && sd.videoChannel()->id == 9);
+}
+
+TEST(car_that_names_no_video_codec_gets_a_picture)
+{
+    Rig rig(1 << 20, false, false, [](FakeHeadUnit::Options &o) { o.videoCodec = 0; });
+    rig.connect();
+    CHECK(rig.failure.empty());
+    CHECK(rig.phone.state() == PhoneSession::State::Streaming);
+    CHECK(rig.hu.stats().videoStarted);
+}
+
+TEST(car_without_video_has_its_channels_logged)
+{
+    Rig rig(1 << 20, false, false, [](FakeHeadUnit::Options &o) { o.offersVideo = false; });
+    rig.connect();
+    CHECK(rig.failure == "the head unit offered no video channel");
+    int listed = 0;
+    for (const std::string &l : rig.phoneLog)
+        listed += l.rfind("channel ", 0) == 0;
+    CHECK(listed == 5);
+}
+
 static void runFullSession(size_t chunk)
 {
     Rig rig(chunk);
@@ -1443,6 +1497,34 @@ TEST(link_watch_leaves_a_talking_car_alone)
     CHECK(w.poll(0, true, true, 0) == A::None);
     CHECK(w.poll(12000, true, true, 0) == A::Retry);
     CHECK(w.accessoryIds());
+}
+
+TEST(link_watch_stops_after_repeated_failures)
+{
+    LinkWatch w;
+    w.enable(true, true);
+    const auto fail = [&w] {
+        const bool stop = w.sessionFailed();
+        w.sessionEnded(true);
+        return stop;
+    };
+    CHECK(!fail());
+    CHECK(!fail());
+    w.sessionEnded(true); // a link that only ended proves nothing
+    CHECK(fail());
+
+    CHECK(!fail()); // "Connect again" has all its tries
+    CHECK(!fail());
+    w.sessionWorked();
+    CHECK(!fail());
+    CHECK(!fail());
+
+    w.poll(0, true, false, 0);
+    w.poll(1000, false, false, 0);
+    CHECK(w.poll(6000, false, false, 0) == LinkWatch::Action::Unplugged);
+    CHECK(!fail());
+    CHECK(!fail());
+    CHECK(fail());
 }
 
 int main()

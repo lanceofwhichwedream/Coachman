@@ -898,6 +898,8 @@ void Controller::startSession(Transport transport)
     };
     cb.failed = [this](const std::string &why) {
         setStatus(QString::fromStdString(why), false);
+        if (m_transport == Transport::Usb)
+            m_usb->sessionFailed();
         // close after the current callback has returned
         QTimer::singleShot(0, this, [this] { closeHeadUnitLink(); });
     };
@@ -1246,6 +1248,8 @@ void Controller::onSessionState(PhoneSession::State s)
         if (s == PhoneSession::State::Streaming) {
             const auto &d = m_session->discovery();
             m_headUnit = QString::fromStdString(d.manufacturer + " " + d.model + " — " + d.carModel + " " + d.carYear);
+            if (m_transport == Transport::Usb)
+                m_usb->sessionWorked();
         }
         emit headUnitChanged();
     }

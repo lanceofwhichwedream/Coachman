@@ -19,6 +19,7 @@ public:
     };
 
     static constexpr int kMaxRetries = 3;
+    static constexpr int kMaxFailures = 3;
     static constexpr int64_t kAccessorySilenceMs = 12000;
     // As a plain phone, the car may first ask its driver whether to use Android Auto.
     static constexpr int64_t kPhoneSilenceMs = 30000;
@@ -45,6 +46,17 @@ public:
 
     void linkLost() { m_silentSince = -1; }
 
+    // A session failed. True once too many did without one that worked: leave the car alone.
+    bool sessionFailed()
+    {
+        if (++m_failures < kMaxFailures)
+            return false;
+        m_failures = 0;
+        return true;
+    }
+
+    void sessionWorked() { m_failures = 0; }
+
     // The app ended the link while the car was still there.
     void sessionEnded(bool heardCar)
     {
@@ -67,6 +79,7 @@ public:
                 m_detachedSince = -1;
                 m_retries = 0;
                 m_gaveUp = false;
+                m_failures = 0;
                 m_accessory = !m_phoneFirst;
                 linkLost();
                 return Action::Unplugged;
@@ -105,6 +118,7 @@ private:
     bool m_wasAttached = false;
     bool m_gaveUp = false;
     int m_retries = 0;
+    int m_failures = 0; // sessions in a row
     int64_t m_silentSince = -1;
     int64_t m_detachedSince = -1;
 };

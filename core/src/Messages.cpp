@@ -24,12 +24,39 @@ int VideoConfig::height() const
     }
 }
 
+std::string ChannelInfo::describe() const
+{
+    const char *name = "other";
+    switch (kind) {
+    case Kind::Unknown: break;
+    case Kind::Sensor: name = "sensors"; break;
+    case Kind::AvOutput: name = isVideo() ? "video" : "sound"; break;
+    case Kind::Input: name = "input"; break;
+    case Kind::AvInput: name = "microphone"; break;
+    case Kind::Bluetooth: name = "bluetooth"; break;
+    case Kind::Navigation: name = "navigation"; break;
+    case Kind::Vendor: name = "vendor"; break;
+    }
+    std::string s = "channel " + std::to_string(id) + ": " + name;
+    if (kind == Kind::AvOutput)
+        s += ", codec " + std::to_string(streamType) + ", sound type " + std::to_string(audioType) + ", display "
+             + std::to_string(displayType) + ", " + std::to_string(audioConfigs.size()) + " sound and "
+             + std::to_string(videoConfigs.size()) + " picture formats";
+    return s;
+}
+
 const ChannelInfo *ServiceDiscovery::videoChannel() const
 {
-    for (const auto &c : channels)
-        if (c.isVideo())
+    const ChannelInfo *unnamed = nullptr; // no codec given, or one we do not send
+    for (const auto &c : channels) {
+        if (!c.isVideo() || c.displayType != kDisplayMain)
+            continue;
+        if (c.streamType == kStreamVideo)
             return &c;
-    return nullptr;
+        if (!unnamed)
+            unnamed = &c;
+    }
+    return unnamed;
 }
 
 const ChannelInfo *ServiceDiscovery::microphoneChannel() const
@@ -131,6 +158,8 @@ static void parseAvChannel(const PbField &field, ChannelInfo &ch)
             VideoConfig vc;
             parseVideoConfig(f, vc);
             ch.videoConfigs.push_back(vc);
+        } else if (f.number == 7 && f.type == WireType::Varint) {
+            ch.displayType = int(f.varint);
         }
     }
 }
@@ -230,7 +259,8 @@ Bytes encodeServiceDiscovery(const ServiceDiscovery &sd)
         c.uint(1, ch.id);
         if (ch.kind == ChannelInfo::Kind::AvOutput) {
             PbWriter av;
-            av.uint(1, uint64_t(ch.streamType));
+            if (ch.streamType)
+                av.uint(1, uint64_t(ch.streamType));
             if (ch.audioType)
                 av.uint(2, uint64_t(ch.audioType));
             for (const auto &ac : ch.audioConfigs) {
@@ -244,6 +274,8 @@ Bytes encodeServiceDiscovery(const ServiceDiscovery &sd)
                     .uint(3, vc.marginWidth).uint(4, vc.marginHeight).uint(5, vc.dpi);
                 av.message(4, v);
             }
+            if (ch.displayType != kDisplayMain)
+                av.uint(7, uint64_t(ch.displayType));
             c.message(3, av);
         } else if (ch.kind == ChannelInfo::Kind::Input) {
             PbWriter in;

@@ -694,6 +694,17 @@ void Daemon::handleControl(const std::string &line)
         m_hold = true;
         if (!m_relay)
             hold();
+    } else if (line == "worked") {
+        m_watch.sessionWorked();
+    } else if (line == "failed") {
+        // As with hold, the app closes its end next.
+        if (m_watch.sessionFailed()) {
+            log("the connection failed " + std::to_string(LinkWatch::kMaxFailures)
+                + " times in a row; not trying again by itself");
+            m_hold = true;
+            if (!m_relay)
+                hold();
+        }
     } else if (line == "resume") {
         if (m_hold && !m_backend.empty()) {
             m_hold = false;
